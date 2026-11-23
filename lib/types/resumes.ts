@@ -8,7 +8,6 @@ export interface Resume {
   id: string;
   userId: string;
   fileName: string;
-  filePath: string;
   content: string | null;
   parsedAt: Date | null;
   createdAt: Date;
