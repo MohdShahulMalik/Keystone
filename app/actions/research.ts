@@ -7,6 +7,8 @@ import { buildResearchPrompt, buildSessionTitle } from "@/lib/opencode/prompts";
 import {
   createResearchSession,
   deleteResearchSession,
+  getDefaultModelV1,
+  getDefaultModelV2,
   listAvailableModels,
   sendResearchPrompt,
 } from "@/lib/opencode/server";
@@ -288,6 +290,11 @@ export async function startResearch(preferences: ResearchPromptInput) {
 export async function getAvailableModelsAction() {
   await requireUserId();
   return listAvailableModels();
+}
+
+export async function getDefaultModelAction(): Promise<ModelRef | undefined> {
+  await requireUserId();
+  return (await getDefaultModelV2()) ?? (await getDefaultModelV1());
 }
 
 export async function getResearchStatus(sessionId: string) {

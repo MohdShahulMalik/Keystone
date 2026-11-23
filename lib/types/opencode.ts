@@ -40,13 +40,6 @@ export const GLM_5_3_FLASH_FREE_VARIANTS: Array<{
   body: {},
 }));
 
-export const GLM_5_3_FLASH_FREE_REF: ModelRef = {
-  providerID: "opencode",
-  id: "glm-5.3-flash-free",
-  // Default reasoning-effort tier exposed in the variant dropdown.
-  variant: "high",
-} as const;
-
 export const GLM_5_3_FLASH_FREE_INFO: ModelV2Info = {
   id: "glm-5.3-flash-free",
   providerID: "opencode",

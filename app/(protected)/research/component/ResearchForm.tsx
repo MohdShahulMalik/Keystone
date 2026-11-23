@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { getAvailableModelsAction } from "@/app/actions/research";
+import {
+  getAvailableModelsAction,
+  getDefaultModelAction,
+} from "@/app/actions/research";
 import { updateResume, uploadResume } from "@/app/actions/resumes";
 import type { ModelRef, ModelV2Info } from "@/lib/types/opencode";
-import { GLM_5_3_FLASH_FREE_REF } from "@/lib/types/opencode";
 import { TagInput } from "./TagInput";
 
 const jobTypes = ["Remote", "Hybrid", "Onsite"];
@@ -48,7 +50,7 @@ const SUGGESTED_COUNTRIES = [
 ];
 
 export type UserPreferences = {
-  model: ModelRef;
+  model?: ModelRef;
   modelLabel: string;
   jobTypes: string[];
   countries: string;
@@ -91,33 +93,28 @@ export function ResearchForm({ researchType, onStart }: ResearchFormProps) {
     let cancelled = false;
     (async () => {
       try {
-        const data = await getAvailableModelsAction();
+        const [data, sdkDefault] = await Promise.all([
+          getAvailableModelsAction(),
+          getDefaultModelAction().catch(() => undefined),
+        ]);
         if (cancelled) return;
         setModels(data);
         if (data.length > 0) {
-          // Default: GLM-5.3-Flash Free — verified via the OpenCode SDK models
-          // endpoint: opencode/glm-5.3-flash-free — GLM-5.3-Flash Free — active.
-          // Hardcoded ref is GLM_5_3_FLASH_FREE_REF but still dynamic so user can pick others.
-          const preferred =
-            data.find(
-              (m) =>
-                m.providerID === GLM_5_3_FLASH_FREE_REF.providerID &&
-                m.id === GLM_5_3_FLASH_FREE_REF.id,
-            ) ??
-            data.find(
-              (m) =>
-                m.name === "GLM-5.3-Flash Free" &&
-                m.providerID.toLowerCase().includes("opencode"),
-            ) ??
-            data.find((m) =>
-              m.id.toLowerCase().includes("glm-5.3-flash-free"),
-            ) ??
-            data.find((m) => m.id.toLowerCase().includes("glm")) ??
-            data[0];
-          setSelectedModelId(`${preferred.providerID}/${preferred.id}`);
+          // Default: the server's default model from the SDK — the first
+          // enabled model in the v2 catalog — falling back to the newest
+          // listed model when the SDK default is not in the list.
+          const preferred = sdkDefault
+            ? data.find(
+                (m) =>
+                  m.providerID === sdkDefault.providerID &&
+                  m.id === sdkDefault.id,
+              )
+            : undefined;
+          const pick = preferred ?? data[0];
+          setSelectedModelId(`${pick.providerID}/${pick.id}`);
           const preferredVariant =
-            preferred.variants.find((v) => v.id === "high")?.id ??
-            preferred.variants[0]?.id;
+            pick.variants.find((v) => v.id === "high")?.id ??
+            pick.variants[0]?.id;
           setVariant(preferredVariant);
         }
       } catch (e) {

@@ -39,11 +39,15 @@ const createResearchSession = mock(async (_m?: unknown) => ({
 const deleteResearchSession = mock(async (_id: string) => {});
 const sendResearchPrompt = mock(async (..._a: unknown[]) => ({ ok: true }));
 const listAvailableModels = mock(async () => [{ id: "m" }]);
+const getDefaultModelV2 = mock(async () => undefined);
+const getDefaultModelV1 = mock(async () => undefined);
 mock.module("@/lib/opencode/server", () => ({
   createResearchSession,
   deleteResearchSession,
   sendResearchPrompt,
   listAvailableModels,
+  getDefaultModelV2,
+  getDefaultModelV1,
 }));
 
 const hubEnsureStarted = mock(async () => {});

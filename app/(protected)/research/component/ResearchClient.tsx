@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { startResearch } from "@/app/actions/research";
+import { useEffect, useRef, useState } from "react";
+import { getDefaultModelAction, startResearch } from "@/app/actions/research";
 import {
   getSearchSessionByAnyId,
   getSearchSessionHistory,
@@ -15,7 +15,7 @@ import { useResearchStream } from "@/hooks/useResearchStream";
 import { deriveSessionTitle } from "@/lib/opencode/prompts";
 import type { JobPayload } from "@/lib/research/job-schema";
 import type { JobListing } from "@/lib/types/jobs";
-import { GLM_5_3_FLASH_FREE_REF } from "@/lib/types/opencode";
+import type { ModelRef } from "@/lib/types/opencode";
 import type { TextSegment } from "@/lib/types/research";
 import type { JobStatus } from "@/lib/types/status";
 import { ResearchForm, type UserPreferences } from "./ResearchForm";
@@ -78,7 +78,10 @@ function toStringArray(value: unknown): string[] {
 }
 
 /** Rebuild the prefs header from the DB row after reload (memory-only otherwise). */
-function prefsFromDb(preferences: unknown): UserPreferences | null {
+function prefsFromDb(
+  preferences: unknown,
+  sdkDefault?: ModelRef | undefined,
+): UserPreferences | null {
   if (!preferences || typeof preferences !== "object") return null;
   const p = preferences as Record<string, unknown>;
   const jobTypes = toStringArray(p.jobTypes);
@@ -88,7 +91,7 @@ function prefsFromDb(preferences: unknown): UserPreferences | null {
   const rawModel = p.model as
     | { providerID?: unknown; id?: unknown; variant?: unknown }
     | undefined;
-  const model =
+  const storedModel =
     rawModel &&
     typeof rawModel.providerID === "string" &&
     typeof rawModel.id === "string"
@@ -99,15 +102,18 @@ function prefsFromDb(preferences: unknown): UserPreferences | null {
             ? { variant: rawModel.variant }
             : {}),
         }
-      : GLM_5_3_FLASH_FREE_REF;
+      : undefined;
+  // Sessions saved before models were stored fall back to the server's
+  // default model resolved from the SDK instead of a hardcoded ref.
+  const model = storedModel ?? sdkDefault;
   const modelLabel =
     typeof p.modelLabel === "string" && p.modelLabel
       ? p.modelLabel
-      : rawModel && typeof rawModel.id === "string"
-        ? `${String(rawModel.providerID ?? "unknown")}/${String(rawModel.id)}`
+      : model
+        ? `${model.providerID}/${model.id}`
         : "Unknown model";
   return {
-    model,
+    ...(model ? { model } : {}),
     modelLabel,
     jobTypes: jobTypes.length > 0 ? jobTypes : ["Any"],
     countries,
@@ -144,6 +150,39 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
     useState<UserPreferences | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(20);
+  // Server default model resolved straight from the OpenCode SDK. Used as
+  // the fallback when a session's stored preferences have no model.
+  const [sdkDefault, setSdkDefault] = useState<ModelRef | undefined>();
+  const sdkDefaultRef = useRef<ModelRef | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    getDefaultModelAction()
+      .then((def) => {
+        if (cancelled) return;
+        sdkDefaultRef.current = def;
+        setSdkDefault(def);
+      })
+      .catch((error: unknown) => {
+        console.warn("[research] could not resolve default model", error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // If the SDK default lands after the session prefs were loaded, fill the
+  // missing model so the header shows the server's default.
+  useEffect(() => {
+    setUserPreferences((prev) => {
+      if (!prev || prev.model || !sdkDefault) return prev;
+      return {
+        ...prev,
+        model: sdkDefault,
+        modelLabel: `${sdkDefault.providerID}/${sdkDefault.id}${sdkDefault.variant ? `:${sdkDefault.variant}` : ""}`,
+      };
+    });
+  }, [sdkDefault]);
 
   useEffect(() => {
     let cancelled = false;
@@ -189,6 +228,7 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
         setLegacySubagentId(null);
         const dbPrefs = prefsFromDb(
           (s as { preferences?: unknown }).preferences ?? null,
+          sdkDefaultRef.current,
         );
         if (dbPrefs) setUserPreferences(dbPrefs);
         const h = await getSearchSessionHistory(s.id);
@@ -390,7 +430,9 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
                       Model:
                     </span>{" "}
                     {userPreferences.modelLabel ??
-                      `${userPreferences.model.providerID}/${userPreferences.model.id}${userPreferences.model.variant ? `:${userPreferences.model.variant}` : ""}`}
+                      (userPreferences.model
+                        ? `${userPreferences.model.providerID}/${userPreferences.model.id}${userPreferences.model.variant ? `:${userPreferences.model.variant}` : ""}`
+                        : "Unknown model")}
                   </div>
                   <div>
                     <span className="font-medium text-foreground-900">
