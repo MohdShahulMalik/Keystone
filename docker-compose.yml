@@ -12,11 +12,5 @@ services:
       - "127.0.0.1:3000:3000"
     env_file:
       - .env
-    volumes:
-      # resume uploads survive container restarts/rebuilds
-      - keystone-uploads:/app/uploads
     # tiny init keeps PID 1 clean so signals propagate
     init: true
-
-volumes:
-  keystone-uploads:
