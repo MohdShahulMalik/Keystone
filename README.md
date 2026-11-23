@@ -87,17 +87,15 @@ Notes for a VM behind a reverse proxy (Caddy/Nginx):
 - Disable response buffering and raise the idle/read timeout for
   `/api/research/stream` — it is a Server-Sent-Events endpoint and streaming
   responses die silently through default proxy buffering.
-- `uploads/` persists as a named volume. The spawned OpenCode server gets a
-  minimal allowlisted environment (provider `*_API_KEY`s, `OPENCODE_*`,
-  essentials like PATH/HOME) — it does NOT see `DATABASE_URL`,
-  `APPLY_AGENT_TOKEN` or `BETTER_AUTH_SECRET`. The server password is kept in
-  memory only, never written to disk.
+- The spawned OpenCode server gets a minimal allowlisted environment
+  (provider `*_API_KEY`s, `OPENCODE_*`, essentials like PATH/HOME) — it does
+  NOT see `DATABASE_URL`, `APPLY_AGENT_TOKEN` or `BETTER_AUTH_SECRET`. The
+  server password is kept in memory only, never written to disk.
 - Model provider credentials used by OpenCode (e.g. provider API keys) live in
   OpenCode's own config — set `OPENCODE_SERVER_PASSWORD` in `.env` if you want
   the spawned server's API locked behind Basic auth. `*_API_KEY` variables in
   `.env` are passed through to it automatically.
 
-PII note: resumes are stored twice — the PDF under `uploads/` (named volume)
-and extracted text in the Postgres `Resume.content` column. Database backups
-therefore contain full resume text. Treat DB dumps as PII and encrypt them at
-rest.
+PII note: resumes are stored as extracted text in the Postgres `Resume.content`
+column. Database backups therefore contain full resume text. Treat DB dumps as
+PII and encrypt them at rest.
