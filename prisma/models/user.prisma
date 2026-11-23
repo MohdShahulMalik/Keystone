@@ -59,7 +59,6 @@ model Resume {
   id        String    @id @default(cuid())
   userId    String    @unique
   fileName  String
-  filePath  String
   content   String?
   parsedAt  DateTime?
   createdAt DateTime  @default(now())
