@@ -109,12 +109,92 @@ export async function listAvailableModels(): Promise<ModelV2Info[]> {
     console.warn("[opencode] model.list failed, using fallback", error);
   }
   // Only reached when discovery produced nothing (auth 401, server 2.x route
-  // mismatch, hang). Surface it loudly — a silent fallback hides e.g. an
+  // mismatch, hang). The SDK can usually still resolve the server's default
+  // model — try it before the pinned constant, which is now only a last
+  // resort for when nothing can be fetched at all.
+  const sdkDefault = await getDefaultModelV2();
+  if (sdkDefault) {
+    return [sdkDefault];
+  }
+  // Surface it loudly — a silent fallback hides e.g. an
   // OPENCODE_SERVER_PASSWORD mismatch as a one-model dropdown.
   console.warn(
-    "[opencode] model discovery returned no models — serving hardcoded fallback (glm-5.3-flash-free). Check server auth/version.",
+    "[opencode] model discovery returned no models and the SDK could not resolve a default — serving hardcoded fallback (glm-5.3-flash-free). Check server auth/version.",
   );
   return [GLM_5_3_FLASH_FREE_INFO];
+}
+
+/**
+ * The server's default model via the v2 SDK: the first enabled entry of
+ * `v2.model.list()` (the catalog is ordered by release date; the internal
+ * equivalent is CatalogV2.model.default()). Returns undefined when the call
+ * fails or yields no enabled/usable model.
+ */
+export async function getDefaultModelV2(): Promise<ModelV2Info | undefined> {
+  try {
+    const v2client = await getOpencodeClientV2();
+    const res = await (
+      v2client as unknown as {
+        v2: {
+          model: {
+            list: () => Promise<{
+              data?: ModelV2Info[] | { data?: ModelV2Info[] };
+            }>;
+          };
+        };
+      }
+    ).v2.model.list();
+    const raw = res?.data;
+    const models = (Array.isArray(raw) ? raw : raw?.data) ?? [];
+    return models.find((m) => m.enabled) ?? models[0];
+  } catch (error) {
+    console.warn(
+      "[opencode] v2 model.list failed while resolving default model",
+      error,
+    );
+    return undefined;
+  }
+}
+
+/**
+ * The server's default model via the v1 SDK: `provider.list()` returns
+ * `{ all, default, connected }`, and `default` is the per-provider default
+ * model ID (`provider_id -> model_id`).
+ */
+export async function getDefaultModelV1(): Promise<ModelRef | undefined> {
+  try {
+    const client = await getOpencodeClient();
+    const res = await (
+      client as unknown as {
+        provider: {
+          list: () => Promise<{
+            data?: {
+              all?: Array<{ id: string }>;
+              default?: Record<string, string>;
+              connected?: string[];
+            };
+          }>;
+        };
+      }
+    ).provider.list();
+    const data = res?.data;
+    const all = data?.all ?? [];
+    const defaults = data?.default ?? {};
+    const connected = new Set(data?.connected ?? []);
+    // Prefer a connected provider's default; else the first provider that
+    // has one.
+    const candidate = [...all.filter((p) => connected.has(p.id)), ...all].find(
+      (p) => defaults[p.id] != null,
+    );
+    const id = candidate ? defaults[candidate.id] : undefined;
+    return candidate && id ? { providerID: candidate.id, id } : undefined;
+  } catch (error) {
+    console.warn(
+      "[opencode] v1 provider.list failed while resolving default model",
+      error,
+    );
+    return undefined;
+  }
 }
 
 function sleep(ms: number): Promise<void> {

@@ -17,6 +17,9 @@ export type ModelV2Info = {
     body: Record<string, unknown>;
   }>;
   status: "alpha" | "beta" | "deprecated" | "active";
+  // Newer server 2.x catalogs expose an availability flag alongside status;
+  // used by getDefaultModelV2 to pick the default model.
+  enabled?: boolean;
   limit?: { context: number; output: number };
   cost?: unknown;
 };
