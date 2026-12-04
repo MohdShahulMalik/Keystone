@@ -88,6 +88,9 @@ function structuredErrorMessage(error: unknown): string {
   return "Execution failed";
 }
 
+/** v1 calls the subagent-spawning tool `task`, v2 calls it `subagent`. */
+const SUBAGENT_TOOL_NAMES = new Set(["task", "subagent"]);
+
 /** Deep hunt for a string `sessionId` (the task tool's child session link). */
 function deepFindSessionId(node: unknown, depth = 0): string | undefined {
   if (depth > 5 || node == null) return undefined;
@@ -164,7 +167,14 @@ export function normalizeV2Event(
   const ordinal = num(payload.ordinal);
   const now = Date.now();
 
-  const out = (t: string, properties: unknown) => ({ type: t, properties });
+  // `__v2` marks events emitted by this bridge so consumers can apply
+  // OpenCode v2 subagent semantics (background children, session.execution.*
+  // completion) only for v2 streams and keep v1 behavior otherwise.
+  const out = (t: string, properties: unknown) => ({
+    type: t,
+    properties,
+    __v2: true as const,
+  });
 
   switch (type) {
     // ── text ────────────────────────────────────────────────────────────
@@ -300,8 +310,37 @@ export function normalizeV2Event(
       });
     }
     case "session.tool.progress": {
-      // Metadata-only update; nothing new to show — hub ignores unknown tools.
-      return null;
+      // On OpenCode v2 the child-session id for a background subagent arrives
+      // HERE (metadata.sessionID), after `session.tool.called`, not on the
+      // tool's own input. Re-emit the running part with metadata merged so the
+      // hub can register the subagent; `tool.started` stays deduped by id.
+      const id = str(payload.id);
+      if (!id) return null;
+      const pending = toolState.get(id);
+      if (!pending || !SUBAGENT_TOOL_NAMES.has(pending.name)) return null;
+      const progressMeta = rec(payload.metadata);
+      if (!progressMeta) return null;
+      const metadata = toolMetadata(
+        pending.input,
+        payload.native,
+        progressMeta,
+      );
+      return out("message.part.updated", {
+        part: {
+          id,
+          sessionID,
+          messageID,
+          type: "tool",
+          callID: id,
+          tool: pending.name,
+          state: {
+            status: "running",
+            input: pending.input,
+            metadata,
+            time: { start: pending.startedAt },
+          },
+        },
+      });
     }
     case "session.tool.success":
     case "session.tool.failed": {
@@ -325,7 +364,7 @@ export function normalizeV2Event(
             status: "completed",
             input,
             output: contentToText(payload.content),
-            title: str(metadata.title) ?? "",
+            title: str(metadata.title),
             metadata,
             time: { start: startedAt, end: now },
           };
@@ -379,7 +418,7 @@ export function normalizeV2Event(
 
     // ── everything else: keep payload, normalize envelope ────────────────
     default:
-      return { id: ev.id, type, properties: payload };
+      return { id: ev.id, type, properties: payload, __v2: true };
   }
 }
 
