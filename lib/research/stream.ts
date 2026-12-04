@@ -939,7 +939,6 @@ export async function handleToolRunning(
       seq,
     }),
   );
-
 }
 
 export async function handleToolCompleted(
