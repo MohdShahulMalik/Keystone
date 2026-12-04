@@ -46,6 +46,10 @@ export interface StreamCtx {
   seq: Map<string, number>; // sessionId (opencode) -> last seq written
   lastSent: Map<string, number>; // sessionId -> index already sent via flush
   pendingTools: Map<string, { sessionID: string; seq: number; text: string }>; // toolId -> pending running tool for in-place update
+  // subagent (child session) lifecycle
+  activeSubagents: Set<string>; // childSessionIds currently running
+  completedSubagents: Set<string>; // childSessionIds already reported completed
+  emittedSubagents: Set<string>; // childSessionIds already announced via subagent.started
   // incremental job streaming
   jobBuffers: Map<string, string>; // sessionID -> incomplete tail for JOB_JSON line
   jobSeq: Map<string, number>; // sessionID -> monotonic seq for jobs
@@ -731,18 +735,188 @@ export async function handleReasoningPart(
   await commitOpenSegment(ctx, part.sessionID);
 }
 
+// Subagent-spawning tool is `task` on OpenCode v1, `subagent` on v2.
+const SUBAGENT_TOOLS = new Set(["task", "subagent"]);
+
+export function isSubagentTool(tool: string | undefined): boolean {
+  return !!tool && SUBAGENT_TOOLS.has(tool);
+}
+
+/** Pull the subagent child-session id out of a tool state across v1/v2 shapes. */
+export function pickChildSessionId(state: unknown): string | undefined {
+  const s = state as Record<string, unknown> | undefined;
+  if (!s) return undefined;
+  const meta = (s.metadata ?? {}) as Record<string, unknown>;
+  const candidates = [
+    meta.sessionId,
+    meta.sessionID,
+    meta.childID,
+    meta.childId,
+    s.sessionId,
+    s.sessionID,
+    s.childID,
+    s.childId,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c) return c;
+  }
+  return undefined;
+}
+
+export function subagentTypeOf(
+  input: Record<string, unknown> | undefined,
+): string | undefined {
+  if (!input) return undefined;
+  const v = input.subagent_type ?? input.subagent ?? input.agent;
+  return typeof v === "string" && v ? v : undefined;
+}
+
+/**
+ * Register a subagent child session. Idempotent across the several v2 signals
+ * that carry the child id (session.tool.progress, session.tool.success,
+ * session.created, task-tool part): `subagent.started` fires once per child.
+ */
+export async function registerSubagent(
+  ctx: StreamCtx,
+  opts: {
+    toolId: string;
+    childSessionId: string;
+    input?: Record<string, unknown>;
+    title?: string;
+    description?: string;
+    subagentType?: string;
+  },
+) {
+  const { childSessionId } = opts;
+  if (!childSessionId) return;
+  // keep an existing tool id; don't downgrade to ""
+  const existingToolId = ctx.childSessions.get(childSessionId);
+  ctx.childSessions.set(childSessionId, opts.toolId || existingToolId || "");
+  ctx.activeSubagents.add(childSessionId);
+  ctx.completedSubagents.delete(childSessionId);
+  if (!ctx.seq.has(childSessionId)) ctx.seq.set(childSessionId, 0);
+  // routing-only call (e.g. v2 session.created): no tool id yet — child
+  // events can route now; `subagent.started` fires once the tool id is known.
+  if (!opts.toolId) return;
+  if (ctx.emittedSubagents.has(childSessionId)) return;
+  ctx.emittedSubagents.add(childSessionId);
+
+  const input = opts.input ?? {};
+  const description =
+    opts.description ??
+    (typeof input.description === "string" ? input.description : undefined);
+  const title =
+    opts.title ??
+    description ??
+    (typeof input.prompt === "string" ? input.prompt : undefined) ??
+    "Subagent";
+  const subagentType = opts.subagentType ?? subagentTypeOf(input);
+
+  // ensure SubagentSession row exists for FK of SubagentSegment
+  try {
+    await db.subagentSession.upsert({
+      where: { sessionId: childSessionId },
+      create: {
+        sessionId: childSessionId,
+        parentId: ctx.dbSessionId,
+        title,
+        description,
+        subagentType,
+        status: "running",
+        openCodeParentToolId: opts.toolId || null,
+      },
+      update: {},
+    });
+  } catch {}
+
+  ctx.send(
+    sse("subagent.started", {
+      id: opts.toolId || childSessionId,
+      childSessionId,
+      title,
+      description,
+      subagentType,
+    }),
+  );
+}
+
+/**
+ * Mark a subagent child session finished. Idempotent: emits `subagent.completed`
+ * once per finished round; a later round of work re-opens it (child
+ * `session.execution.started` clears the completed flag).
+ */
+export async function completeSubagent(
+  ctx: StreamCtx,
+  childSessionId: string,
+  opts?: {
+    durationMs?: number;
+    timeTaken?: string;
+    title?: string;
+    description?: string;
+    subagentType?: string;
+    failed?: boolean;
+  },
+) {
+  if (!childSessionId) return;
+  const wasActive = ctx.activeSubagents.delete(childSessionId);
+  if (!wasActive && ctx.completedSubagents.has(childSessionId)) return;
+  ctx.completedSubagents.add(childSessionId);
+  const toolId = ctx.childSessions.get(childSessionId) ?? "";
+  const timeTaken = opts?.timeTaken;
+
+  try {
+    await db.subagentSession.update({
+      where: { sessionId: childSessionId },
+      data: {
+        status: opts?.failed ? "failed" : "completed",
+        completedAt: new Date(),
+        ...(timeTaken ? { timeTaken } : {}),
+      },
+    });
+  } catch {}
+
+  ctx.send(
+    sse("subagent.completed", {
+      id: toolId || childSessionId,
+      childSessionId,
+      title: opts?.title ?? "",
+      description: opts?.description,
+      subagentType: opts?.subagentType,
+      durationMs: opts?.durationMs,
+      timeTaken,
+      failed: opts?.failed ?? false,
+    }),
+  );
+}
+
 export async function handleToolRunning(
   ctx: StreamCtx,
   part: ToolPart,
   isChild: boolean,
 ) {
+  const state = part.state as ToolStateRunning;
+
+  // Subagent detection is independent of the tool.started dedupe: on OpenCode
+  // v2 the child-session id arrives after `session.tool.called` (via
+  // session.tool.progress / session.tool.success), so registration must run on
+  // repeated running updates for the same tool id.
+  if (isSubagentTool(part.tool)) {
+    const childSessionId = pickChildSessionId(state);
+    if (childSessionId) {
+      await registerSubagent(ctx, {
+        toolId: part.id,
+        childSessionId,
+        input: (state.input ?? {}) as Record<string, unknown>,
+        title: typeof state.title === "string" ? state.title : undefined,
+      });
+    }
+  }
+
   if (ctx.emittedTools.has(part.id)) return;
   ctx.emittedTools.add(part.id);
 
   // commit any open text/thinking before tool
   await commitOpenSegment(ctx, part.sessionID);
-
-  const state = part.state as ToolStateRunning;
 
   // emit running via same commit path but store pending for in-place update on completed
   const seq = (ctx.seq.get(part.sessionID) ?? 0) + 1;
@@ -766,51 +940,13 @@ export async function handleToolRunning(
     }),
   );
 
-  if (part.tool !== "task" || typeof state.metadata?.sessionId !== "string") {
-    return;
-  }
-
-  const childSessionId = state.metadata.sessionId;
-  ctx.childSessions.set(childSessionId, part.id);
-
-  const input = state.input as Record<string, unknown>;
-  const title =
-    (state.title as string) || (input.description as string) || "Subagent";
-  const description = input.description as string | undefined;
-  const subagentType =
-    (input.subagent_type as string) || (input.subagent as string) || undefined;
-
-  // ensure SubagentSession row exists for FK of SubagentSegment
-  try {
-    await db.subagentSession.upsert({
-      where: { sessionId: childSessionId },
-      create: {
-        sessionId: childSessionId,
-        parentId: ctx.dbSessionId,
-        title,
-        description,
-        subagentType,
-        status: "running",
-        openCodeParentToolId: part.id,
-      },
-      update: {},
-    });
-    // init seq for child
-    if (!ctx.seq.has(childSessionId)) ctx.seq.set(childSessionId, 0);
-  } catch {}
-
-  ctx.send(
-    sse("subagent.started", {
-      id: part.id,
-      childSessionId,
-      title,
-      description,
-      subagentType,
-    }),
-  );
 }
 
-export async function handleToolCompleted(ctx: StreamCtx, part: ToolPart) {
+export async function handleToolCompleted(
+  ctx: StreamCtx,
+  part: ToolPart,
+  v2 = false,
+) {
   const state = part.state as ToolStateCompleted;
   const durationStr = formatDuration(state.time.end - state.time.start);
   const isChild = ctx.childSessions.has(part.sessionID);
@@ -821,7 +957,7 @@ export async function handleToolCompleted(ctx: StreamCtx, part: ToolPart) {
     part.tool === "webfetch" &&
     typeof (state.input as Record<string, unknown>)?.url === "string"
       ? `${toTitleCase(part.tool)} ↳ ${(state.input as Record<string, unknown>).url as string}`
-      : (state.title ?? toTitleCase(part.tool));
+      : state.title || toTitleCase(part.tool);
   const completedText = `✓ ${displayText} (${durationStr})`;
   if (pending) {
     await ctx.persistToolUpdate(
@@ -846,7 +982,7 @@ export async function handleToolCompleted(ctx: StreamCtx, part: ToolPart) {
     sse("tool.completed", {
       id: part.id,
       tool: part.tool,
-      title: state.title,
+      title: state.title || undefined,
       input: state.input,
       durationMs: state.time.end - state.time.start,
       outputPreview: state.output?.slice(0, 2000) || "",
@@ -856,37 +992,28 @@ export async function handleToolCompleted(ctx: StreamCtx, part: ToolPart) {
     }),
   );
 
-  if (part.tool === "task" && typeof state.metadata?.sessionId === "string") {
-    const childSessionId = state.metadata.sessionId as string;
-    const input = state.input as Record<string, unknown>;
-    const title =
-      (state.title as string) || (input.description as string) || "Subagent";
-    const description = input.description as string | undefined;
-    const subagentType =
-      (input.subagent_type as string) ||
-      (input.subagent as string) ||
-      undefined;
-    ctx.send(
-      sse("subagent.completed", {
-        id: part.id,
-        childSessionId,
-        title,
-        description,
-        subagentType,
+  // Subagent tool finishing means different things across OpenCode dialects:
+  //
+  // v1 `task` tool completes only after the child session finished → the
+  //   subagent is done.
+  // v2 `subagent` tool completes as soon as the child session has been
+  //   *scheduled in the background* ("The subagent is working in the
+  //   background…"). NOT completion. On v2 the child session's own
+  //   `session.execution.succeeded` / `session.idle` / the parent's
+  //   `<background-result kind="subagent">` inbox message mark completion.
+  if (!v2 && isSubagentTool(part.tool)) {
+    const childSessionId = pickChildSessionId(state);
+    if (childSessionId) {
+      const input = (state.input ?? {}) as Record<string, unknown>;
+      await completeSubagent(ctx, childSessionId, {
         durationMs: state.time.end - state.time.start,
         timeTaken: durationStr,
-      }),
-    );
-    try {
-      await db.subagentSession.update({
-        where: { sessionId: childSessionId },
-        data: {
-          status: "completed",
-          completedAt: new Date(),
-          timeTaken: durationStr,
-        },
+        title: typeof state.title === "string" ? state.title : undefined,
+        description:
+          typeof input.description === "string" ? input.description : undefined,
+        subagentType: subagentTypeOf(input),
       });
-    } catch {}
+    }
   }
 }
 
@@ -929,10 +1056,12 @@ export async function handleToolPart(
   ctx: StreamCtx,
   part: ToolPart,
   isChild: boolean,
+  v2 = false,
 ) {
   const { state } = part;
   if (state.status === "running") await handleToolRunning(ctx, part, isChild);
-  else if (state.status === "completed") await handleToolCompleted(ctx, part);
+  else if (state.status === "completed")
+    await handleToolCompleted(ctx, part, v2);
   else if (state.status === "error") await handleToolError(ctx, part);
 }
 
@@ -957,6 +1086,9 @@ export function createStreamCtx(
     seq: new Map(),
     lastSent: new Map(),
     pendingTools: new Map(),
+    activeSubagents: new Set(),
+    completedSubagents: new Set(),
+    emittedSubagents: new Set(),
     jobBuffers: new Map(),
     jobSeq: new Map(),
     emittedJobKeys: new Set(),
@@ -1089,44 +1221,156 @@ export async function failSearchSession(dbSessionId: string, message: string) {
  * the per-connection SSE route). Guards filter by session so it is safe to
  * call for every registered ctx on every global event.
  */
+/** True when the event came through the OpenCode v2 event bridge. */
+function isV2Event(raw: StreamEvent): boolean {
+  return (raw as { __v2?: unknown }).__v2 === true;
+}
+
+/**
+ * Parent completion gate. A parent turn only truly ends when the session is
+ * idle AND no background subagent is still running. OpenCode v2 ends the
+ * parent's first execution right after subagents are *scheduled*, then wakes
+ * the parent again when each child finishes — so `session.execution.succeeded`
+ * / `session.idle` alone must not mark the research completed.
+ */
+async function maybeCompleteParent(
+  ctx: StreamCtx,
+  opts: { messageId?: string; idle?: boolean },
+) {
+  await flush(ctx);
+  flushPendingJobs(ctx);
+
+  if (ctx.activeSubagents.size > 0) {
+    // Subagents still running in the background: not done. Tell the UI to
+    // keep showing progress instead of "completed".
+    ctx.send(sse("status", { status: { type: "busy" } }));
+    return;
+  }
+
+  const persistOk = await flushJobPersistQueue(ctx);
+  const pending = (ctx.jobPersistQueue.get(ctx.dbSessionId)?.length ?? 0) > 0;
+  if (!persistOk || pending) {
+    await failSearchSession(
+      ctx.dbSessionId,
+      "Job persist failed — listings incomplete",
+    );
+    ctx.send(
+      sse("error", { message: "Job persist failed — listings incomplete" }),
+    );
+    return;
+  }
+  await completeSearchSession(ctx.dbSessionId);
+  if (opts.idle) ctx.send(sse("status", { status: "idle" }));
+  if (opts.messageId)
+    ctx.send(sse("message.completed", { messageId: opts.messageId }));
+  ctx.send(sse("done", {}));
+}
+
 export async function handleHubEvent(ctx: StreamCtx, raw: StreamEvent) {
   const event = raw as StreamEvent;
+  const v2 = isV2Event(event);
   if (event.type === "message.part.delta") {
     handlePartDelta(ctx, event.properties);
     return;
   }
   if (event.type === "message.part.updated") {
-    await handlePartUpdated(ctx, event.properties.part, event.properties.delta);
+    await handlePartUpdated(
+      ctx,
+      event.properties.part,
+      event.properties.delta,
+      v2,
+    );
     return;
   }
   if (event.type === "message.updated") {
     const msg = event.properties.info;
-    if (
-      msg.sessionID === ctx.sessionId &&
-      msg.role === "assistant" &&
-      (msg.time as { completed?: unknown }).completed
-    ) {
-      await flush(ctx);
-      flushPendingJobs(ctx);
-      const persistOk = await flushJobPersistQueue(ctx);
-      const pending =
-        (ctx.jobPersistQueue.get(ctx.dbSessionId)?.length ?? 0) > 0;
-      if (!persistOk || pending) {
-        await failSearchSession(
-          ctx.dbSessionId,
-          "Job persist failed — listings incomplete",
-        );
-        ctx.send(
-          sse("error", { message: "Job persist failed — listings incomplete" }),
-        );
-        return;
+    const sessionID = msg.sessionID;
+    if (msg.role === "assistant") {
+      if ((msg.time as { completed?: unknown })?.completed) {
+        if (sessionID === ctx.sessionId) {
+          // parent execution ended; only complete when no subagents are running
+          await maybeCompleteParent(ctx, { messageId: msg.id });
+        } else if (ctx.childSessions.has(sessionID)) {
+          // OpenCode v2: child session finished its work in the background
+          if (v2 || ctx.activeSubagents.has(sessionID)) {
+            await completeSubagent(ctx, sessionID);
+          }
+        }
       }
-      await completeSearchSession(ctx.dbSessionId);
-      ctx.send(sse("message.completed", { messageId: msg.id }));
-      ctx.send(sse("done", {}));
     }
     return;
   }
+
+  // ── OpenCode v2 subagent signals ──────────────────────────────────────
+  // `session.created` for a child session links parent↔child directly.
+  if (event.type === "session.created" && v2) {
+    const p = (event.properties ?? {}) as unknown as Record<string, unknown>;
+    const sid = typeof p.sessionID === "string" ? p.sessionID : undefined;
+    const parentID = typeof p.parentID === "string" ? p.parentID : undefined;
+    if (sid && parentID === ctx.sessionId && !ctx.childSessions.has(sid)) {
+      await registerSubagent(ctx, {
+        toolId: "",
+        childSessionId: sid,
+        title: typeof p.title === "string" ? p.title : undefined,
+        subagentType: typeof p.agent === "string" ? p.agent : undefined,
+      });
+    }
+    return;
+  }
+  // `session.execution.started`: parent re-wake after a subagent report, or
+  // a subagent starting (another) round of work in the background.
+  // (not part of the v1 SDK Event union; present on OpenCode v2)
+  if ((event as { type?: string }).type === "session.execution.started") {
+    const p = ((event as { properties?: unknown }).properties ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const sid = typeof p.sessionID === "string" ? p.sessionID : undefined;
+    if (sid === ctx.sessionId) {
+      ctx.send(sse("status", { status: { type: "busy" } }));
+    } else if (sid && ctx.childSessions.has(sid)) {
+      ctx.activeSubagents.add(sid);
+      ctx.completedSubagents.delete(sid);
+    }
+    return;
+  }
+  // `session.inbox.enqueued` synthetic `<background-result kind="subagent">`:
+  // authoritative "subagent finished and parent was notified" signal on v2.
+  if ((event as { type?: string }).type === "session.inbox.enqueued" && v2) {
+    const p = ((event as { properties?: unknown }).properties ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const sid = typeof p.sessionID === "string" ? p.sessionID : undefined;
+    const item = p.item as
+      | { type?: string; payload?: Record<string, unknown> }
+      | undefined;
+    const meta = (item?.payload?.metadata ?? {}) as Record<string, unknown>;
+    if (
+      sid === ctx.sessionId &&
+      item?.type === "synthetic" &&
+      meta.source === "subagent"
+    ) {
+      const childID =
+        (typeof meta.childID === "string" && meta.childID) ||
+        (typeof meta.childId === "string" && meta.childId) ||
+        undefined;
+      const text =
+        typeof item?.payload?.text === "string" ? item.payload.text : "";
+      const m = /sessionID="([^"]+)"/.exec(text);
+      const childSessionId = childID ?? m?.[1];
+      if (childSessionId && meta.state !== "running") {
+        await completeSubagent(ctx, childSessionId, {
+          description:
+            typeof item?.payload?.description === "string"
+              ? item.payload.description
+              : undefined,
+        });
+      }
+    }
+    return;
+  }
+
   if (event.type === "session.status") {
     if (event.properties.sessionID === ctx.sessionId) {
       ctx.send(sse("status", { status: event.properties.status }));
@@ -1134,30 +1378,18 @@ export async function handleHubEvent(ctx: StreamCtx, raw: StreamEvent) {
     return;
   }
   if (event.type === "session.idle") {
-    if (event.properties.sessionID === ctx.sessionId) {
-      await flush(ctx);
-      flushPendingJobs(ctx);
-      const persistOk = await flushJobPersistQueue(ctx);
-      const pending =
-        (ctx.jobPersistQueue.get(ctx.dbSessionId)?.length ?? 0) > 0;
-      if (!persistOk || pending) {
-        await failSearchSession(
-          ctx.dbSessionId,
-          "Job persist failed — listings incomplete",
-        );
-        ctx.send(
-          sse("error", { message: "Job persist failed — listings incomplete" }),
-        );
-        return;
-      }
-      await completeSearchSession(ctx.dbSessionId);
-      ctx.send(sse("status", { status: "idle" }));
-      ctx.send(sse("done", {}));
+    const sid = event.properties.sessionID;
+    if (sid === ctx.sessionId) {
+      // parent idle; only complete when no background subagents are running
+      await maybeCompleteParent(ctx, { idle: true });
+    } else if (ctx.childSessions.has(sid)) {
+      if (v2 || ctx.activeSubagents.has(sid)) await completeSubagent(ctx, sid);
     }
     return;
   }
   if (event.type === "session.error") {
-    if (event.properties.sessionID === ctx.sessionId) {
+    const sid = event.properties.sessionID;
+    if (sid === ctx.sessionId) {
       await flush(ctx);
       flushPendingJobs(ctx);
       await flushJobPersistQueue(ctx);
@@ -1169,6 +1401,11 @@ export async function handleHubEvent(ctx: StreamCtx, raw: StreamEvent) {
           : "Session error";
       await failSearchSession(ctx.dbSessionId, message);
       ctx.send(sse("error", { message }));
+    } else if (sid && ctx.childSessions.has(sid)) {
+      // subagent failed; don't hang the parent waiting for it
+      if (v2 || ctx.activeSubagents.has(sid)) {
+        await completeSubagent(ctx, sid, { failed: true });
+      }
     }
     return;
   }
@@ -1178,6 +1415,7 @@ export async function handlePartUpdated(
   ctx: StreamCtx,
   part: Part,
   _delta: string | undefined,
+  v2 = false,
 ) {
   const isChild = ctx.childSessions.has(part.sessionID);
   const isParent = part.sessionID === ctx.sessionId;
@@ -1191,7 +1429,7 @@ export async function handlePartUpdated(
   registerPart(ctx, part);
 
   if (part.type === "tool") {
-    await handleToolPart(ctx, part, isChild);
+    await handleToolPart(ctx, part, isChild, v2);
   } else if (part.type === "reasoning") {
     const reasoning = part as ReasoningPart;
     if (reasoning.time?.end) await commitOpenSegment(ctx, part.sessionID);

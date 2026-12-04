@@ -77,7 +77,11 @@ async function hydrateEntry(entry: HubEntry): Promise<void> {
       db.subagentSession
         .findMany({
           where: { parentId: dbSessionId },
-          select: { sessionId: true, openCodeParentToolId: true },
+          select: {
+            sessionId: true,
+            openCodeParentToolId: true,
+            status: true,
+          },
         })
         .catch(() => []),
       db.searchResult
@@ -100,6 +104,10 @@ async function hydrateEntry(entry: HubEntry): Promise<void> {
         ctx.childSessions.set(s.sessionId, s.openCodeParentToolId);
       else if (!ctx.childSessions.has(s.sessionId))
         ctx.childSessions.set(s.sessionId, "");
+      // restore background-subagent lifecycle for reconnects
+      ctx.emittedSubagents.add(s.sessionId);
+      if (s.status === "running") ctx.activeSubagents.add(s.sessionId);
+      else ctx.completedSubagents.add(s.sessionId);
     }
     if (subagents.length > 0) {
       try {
