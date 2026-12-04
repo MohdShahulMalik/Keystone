@@ -26,6 +26,7 @@ function statusToResearchStatus(
 ): ResearchStatus {
   if (live?.status === "running") return "running";
   if (db === "failed") return "error";
+  if (live?.status === "completed") return "completed";
   if (db === "completed") return "completed";
   return "completed";
 }

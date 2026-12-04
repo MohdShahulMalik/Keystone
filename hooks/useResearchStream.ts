@@ -788,13 +788,16 @@ export function useResearchStream(
 
       es.addEventListener("done", () => {
         closeThinking();
-        closed = true;
         if (reconnectTimer) clearTimeout(reconnectTimer);
+        // `done` means the parent AND any background subagents are finished.
+        // Do NOT close the stream or latch `closed`: on OpenCode v2 the parent
+        // can be woken again after a subagent report and start streaming more
+        // output — a later chunk/status event resets us to "running". Keeping
+        // the EventSource open avoids needing a refresh to see that.
         setState((prev) => ({
           ...prev,
           status: "completed",
         }));
-        es.close();
       });
 
       es.onerror = () => {
