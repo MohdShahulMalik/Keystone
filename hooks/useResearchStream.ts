@@ -73,6 +73,11 @@ function toTitleCase(tool: string): string {
   return tool.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+// subagent-spawning tool: `task` on OpenCode v1, `subagent` on v2
+function isSubagentTool(tool: string | undefined): boolean {
+  return tool === "task" || tool === "subagent";
+}
+
 function webfetchDisplay(tool: ToolEvent): string {
   const name = toTitleCase(tool.tool);
   const url = (tool.input as Record<string, unknown> | undefined)?.url as
@@ -343,7 +348,9 @@ export function useResearchStream(
             }
             return;
           }
-          if (tool.tool === "task") return;
+          // subagent-spawning tool is `task` on v1, `subagent` on v2;
+          // rendered as a subagent block, not a plain tool row
+          if (isSubagentTool(tool.tool)) return;
           if (!parentSubagent && !toolSegmentsRef.current[id]) {
             const display = webfetchDisplay(tool);
             const segId = appendSegment(display, "tool");
