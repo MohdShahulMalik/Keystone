@@ -1,11 +1,11 @@
 model User {
-  id            String    @id @default(cuid())
+  id            String   @id @default(cuid())
   name          String
-  email         String    @unique
-  emailVerified Boolean   @default(false)
+  email         String   @unique
+  emailVerified Boolean  @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @default(now()) @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
 
   sessions Session[]
   accounts Account[]
@@ -13,6 +13,13 @@ model User {
   resumes Resume?
   jobs    JobListing[]
   search  SearchSession[]
+
+  leetcodeAccount    LeetCodeAccount?
+  dsaUserProblems    DsaUserProblem[]
+  dsaPlans           DsaPlan[]
+  dsaRecommendations DsaRecommendation[]
+  dsaAttempts        DsaAttempt[]
+  dsaReviews         DsaReview[]
 }
 
 model Session {

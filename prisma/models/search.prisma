@@ -103,7 +103,12 @@ model SubagentSegment {
 model SearchResult {
   id             String  @id @default(cuid())
   sessionId      String
+  // JOB rows keep the historical column name. DSA rows (kind DSA_PLAN /
+  // DSA_PROBLEM) reuse the same Json column for their payload so live and
+  // reload history share one shape; kind discriminates interpretation.
   jobListingJson Json
+  kind           String  @default("JOB")
+  dsaProblemSlug String?
   matched        Boolean @default(false)
   jobId          String?
 

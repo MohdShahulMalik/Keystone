@@ -1,0 +1,164 @@
+enum LeetCodeSyncStatus {
+  idle
+  syncing
+  synced
+  error
+  expired
+}
+
+model LeetCodeAccount {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  username             String
+  isPremium            Boolean            @default(false)
+  // Cookie values are bearer credentials for leetcode.com. They are stored
+  // AES-256-GCM encrypted (see lib/leetcode/crypto.ts) and must never be
+  // logged, returned to clients, or passed to the research agent.
+  encryptedSession     String?
+  encryptedCsrf        String?
+  encryptedCfClearance String?
+  syncStatus           LeetCodeSyncStatus @default(idle)
+  lastError            String?
+  lastSyncedAt         DateTime?
+  profileJson          Json?
+  tagStatsJson         Json?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([syncStatus])
+}
+
+model DsaProblem {
+  id         String   @id @default(cuid())
+  titleSlug  String   @unique
+  frontendId String
+  title      String
+  difficulty String
+  topicTags  Json     @default("[]")
+  isPaidOnly Boolean  @default(false)
+  acRate     Float?
+  url        String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  userProblems    DsaUserProblem[]
+  companyProblems DsaCompanyProblem[]
+  recommendations DsaRecommendation[]
+  attempts        DsaAttempt[]
+  reviews         DsaReview[]
+
+  @@index([difficulty])
+}
+
+model DsaUserProblem {
+  id              String    @id @default(cuid())
+  userId          String
+  problemId       String
+  status          String    @default("SOLVED") // SOLVED | ATTEMPTED | IN_PROGRESS
+  solvedAt        DateTime?
+  lastAttemptedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem DsaProblem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId])
+  @@index([userId, status])
+}
+
+model DsaCompanyProblem {
+  id          String @id @default(cuid())
+  companySlug String
+  problemId   String
+  source      String @default("seed")
+
+  problem DsaProblem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([companySlug, problemId])
+  @@index([companySlug])
+}
+
+model DsaPlan {
+  id             String   @id @default(cuid())
+  userId         String
+  sessionId      String   @unique
+  goal           String
+  targetCompany  String?
+  totalProblems  Int      @default(0)
+  weeks          Int      @default(4)
+  hoursPerWeek   Int      @default(8)
+  difficultyMix  Json?
+  focusTags      Json?
+  countRationale String?
+  planRationale  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recommendations DsaRecommendation[]
+
+  @@index([userId, createdAt])
+}
+
+model DsaRecommendation {
+  id               String   @id @default(cuid())
+  userId           String
+  planId           String?
+  sessionId        String
+  problemId        String
+  kind             String   @default("new") // new | review
+  reason           String
+  priority         Int      @default(1)
+  estimatedMinutes Int?
+  companyTags      Json?
+  status           String   @default("PENDING") // PENDING | IN_PRACTICE | DONE | SKIPPED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan    DsaPlan?   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  problem DsaProblem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, problemId])
+  @@index([userId, status])
+}
+
+model DsaAttempt {
+  id               String   @id @default(cuid())
+  userId           String
+  problemId        String
+  recommendationId String?
+  rating           String // AGAIN | HARD | GOOD | EASY
+  minutes          Int?
+  confidence       Int?
+  notes            String?
+  createdAt        DateTime @default(now())
+
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem DsaProblem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model DsaReview {
+  id           String   @id @default(cuid())
+  userId       String
+  problemId    String
+  dueAt        DateTime
+  intervalDays Float    @default(0)
+  easeFactor   Float    @default(2.5)
+  repetitions  Int      @default(0)
+  lapses       Int      @default(0)
+  lastRating   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem DsaProblem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId])
+  @@index([userId, dueAt])
+}
