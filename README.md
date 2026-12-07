@@ -9,6 +9,7 @@ AI-powered career companion. Track applications, discover opportunities, and ace
 - Real-time streaming UI with sub-agent activity tracking
 - Resume upload and skill extraction
 - Deduplication of job listings
+- LeetCode DSA practice: connect your account, AI plans problems around your solved history and goals, spaced-repetition reviews (see `docs/DSA.md`)
 - Browser extension for quick job saving
 
 ## Tech Stack

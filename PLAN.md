@@ -42,7 +42,7 @@ A smart job application tracker that uses OpenCode CLI as an AI agent to automat
 
 ### Phase 6: Future Enhancements
 
-- [ ] DSA tracker integration
+- [x] DSA tracker integration (LeetCode sync + AI practice plans + spaced repetition — see `docs/DSA.md`)
 - [ ] System design tracker
 - [ ] Multi-user auth (if deploying)
 - [ ] Browser extension for job scraping
