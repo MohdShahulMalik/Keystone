@@ -58,7 +58,33 @@ export type UserPreferences = {
   notes: string;
   resumeName?: string;
   resumeId?: string;
+  // DSA research fields (mode "dsa" only).
+  goal?: string;
+  targetCompany?: string;
+  weeks?: number;
+  hoursPerWeek?: number;
+  difficultyPreference?: string[];
+  focusTags?: string;
 };
+
+const SUGGESTED_TOPICS = [
+  "Dynamic Programming",
+  "Arrays",
+  "Strings",
+  "Trees",
+  "Graphs",
+  "Hashing",
+  "Linked List",
+  "Recursion",
+  "Backtracking",
+  "Binary Search",
+  "Sliding Window",
+  "Two Pointers",
+  "Heaps",
+  "Intervals",
+  "Union Find",
+  "DP",
+];
 
 type ResearchFormProps = {
   researchType: "job" | "dsa";
@@ -83,6 +109,12 @@ export function ResearchForm({ researchType, onStart }: ResearchFormProps) {
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
+  const [goal, setGoal] = useState("");
+  const [targetCompany, setTargetCompany] = useState("");
+  const [weeks, setWeeks] = useState("4");
+  const [hoursPerWeek, setHoursPerWeek] = useState("8");
+  const [difficultyChoice, setDifficultyChoice] = useState("auto");
+  const [focusTopics, setFocusTopics] = useState<string[]>([]);
 
   const selectedModel =
     models.find((m) => `${m.providerID}/${m.id}` === selectedModelId) ?? null;
@@ -218,6 +250,14 @@ export function ResearchForm({ researchType, onStart }: ResearchFormProps) {
       id: selectedModel.id,
       ...(variant ? { variant } : {}),
     };
+    const difficultyPreference =
+      difficultyChoice === "easy"
+        ? ["Easy", "Medium", "Hard"]
+        : difficultyChoice === "medium"
+          ? ["Medium", "Easy", "Hard"]
+          : difficultyChoice === "hard"
+            ? ["Hard", "Medium", "Easy"]
+            : [];
     onStart?.({
       model: modelRef,
       modelLabel:
@@ -229,6 +269,12 @@ export function ResearchForm({ researchType, onStart }: ResearchFormProps) {
       notes,
       resumeName,
       resumeId,
+      goal: goal.trim() || undefined,
+      targetCompany: targetCompany.trim() || undefined,
+      weeks: Number.parseInt(weeks, 10) || 4,
+      hoursPerWeek: Number.parseInt(hoursPerWeek, 10) || 8,
+      difficultyPreference,
+      focusTags: focusTopics.join(", "),
     });
   };
 
@@ -291,91 +337,192 @@ export function ResearchForm({ researchType, onStart }: ResearchFormProps) {
         </label>
       </div>
 
-      <div>
-        <label
-          htmlFor="skills"
-          className="mb-2 block text-sm font-semibold text-foreground-600"
-        >
-          Skills / resume
-        </label>
-        <fieldset
-          className={`rounded-xl border bg-surface-800 transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-primary-ring)] ${
-            isDraggingFile
-              ? "border-accent shadow-[0_0_0_3px_var(--color-primary-ring)]"
-              : "border-stroke"
-          }`}
-          onDragEnter={(event) => {
-            event.preventDefault();
-            setIsDraggingFile(true);
-          }}
-          onDragOver={(event) => event.preventDefault()}
-          onDragLeave={() => setIsDraggingFile(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setIsDraggingFile(false);
-            selectResume(event.dataTransfer.files[0]);
-          }}
-        >
-          <TagInput
-            id="skills"
-            value={skills}
-            onChange={setSkills}
-            suggestions={SUGGESTED_SKILLS}
-            placeholder="React, TypeScript, Node.js..."
-            bare
-          />
-          <div className="flex min-w-0 items-center justify-between gap-3 border-t border-stroke px-3 py-2">
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground-600-subtle">
-              {isUploadingResume
-                ? `Uploading ${resumeName ?? "resume"}…`
-                : (resumeName ?? "Drop a resume here, or browse to attach one")}
-            </span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf"
-              className="sr-only"
-              onChange={(event) => void selectResume(event.target.files?.[0])}
+      {isJobResearch ? (
+        <div>
+          <label
+            htmlFor="skills"
+            className="mb-2 block text-sm font-semibold text-foreground-600"
+          >
+            Skills / resume
+          </label>
+          <fieldset
+            className={`rounded-xl border bg-surface-800 transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-primary-ring)] ${
+              isDraggingFile
+                ? "border-accent shadow-[0_0_0_3px_var(--color-primary-ring)]"
+                : "border-stroke"
+            }`}
+            onDragEnter={(event) => {
+              event.preventDefault();
+              setIsDraggingFile(true);
+            }}
+            onDragOver={(event) => event.preventDefault()}
+            onDragLeave={() => setIsDraggingFile(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setIsDraggingFile(false);
+              selectResume(event.dataTransfer.files[0]);
+            }}
+          >
+            <TagInput
+              id="skills"
+              value={skills}
+              onChange={setSkills}
+              suggestions={SUGGESTED_SKILLS}
+              placeholder="React, TypeScript, Node.js..."
+              bare
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isUploadingResume}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-foreground-900 transition-colors hover:bg-accent hover:text-surface-900 disabled:cursor-wait disabled:opacity-60"
-            >
-              <svg
-                className="h-3.5 w-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 16V4m0 0L8 8m4-4 4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"
-                />
-              </svg>
-              Upload resume
-            </button>
-          </div>
-          {resumeError ? (
-            <div className="flex items-center justify-between gap-3 border-t border-stroke px-3 py-2">
-              <span className="min-w-0 flex-1 truncate text-xs text-rose-400">
-                {resumeError}
+            <div className="flex min-w-0 items-center justify-between gap-3 border-t border-stroke px-3 py-2">
+              <span className="min-w-0 flex-1 truncate text-sm text-foreground-600-subtle">
+                {isUploadingResume
+                  ? `Uploading ${resumeName ?? "resume"}…`
+                  : (resumeName ??
+                    "Drop a resume here, or browse to attach one")}
               </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf"
+                className="sr-only"
+                onChange={(event) => void selectResume(event.target.files?.[0])}
+              />
               <button
                 type="button"
-                onClick={clearResume}
-                className="shrink-0 text-xs font-medium text-accent underline-offset-4 hover:underline"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploadingResume}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-foreground-900 transition-colors hover:bg-accent hover:text-surface-900 disabled:cursor-wait disabled:opacity-60"
               >
-                Reset
+                <svg
+                  className="h-3.5 w-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M12 16V4m0 0L8 8m4-4 4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"
+                  />
+                </svg>
+                Upload resume
               </button>
             </div>
-          ) : null}
-        </fieldset>
-      </div>
+            {resumeError ? (
+              <div className="flex items-center justify-between gap-3 border-t border-stroke px-3 py-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-rose-400">
+                  {resumeError}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearResume}
+                  className="shrink-0 text-xs font-medium text-accent underline-offset-4 hover:underline"
+                >
+                  Reset
+                </button>
+              </div>
+            ) : null}
+          </fieldset>
+        </div>
+      ) : null}
+
+      {!isJobResearch ? (
+        <>
+          <label className="block">
+            <span className="mb-2 block text-sm font-semibold text-foreground-600">
+              Goal
+            </span>
+            <input
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+              required
+              placeholder="Get good at DP for interviews, crack Amazon SDE loops..."
+              className="w-full rounded-xl border border-stroke bg-surface-800 px-4 py-3 text-foreground-900 outline-none transition-[border-color,box-shadow] placeholder:text-foreground-600-subtle focus:border-accent focus:shadow-[0_0_0_3px_var(--color-primary-ring)]"
+            />
+          </label>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold text-foreground-600">
+                Target company (optional)
+              </span>
+              <input
+                value={targetCompany}
+                onChange={(e) => setTargetCompany(e.target.value)}
+                placeholder="Amazon, Google, Meta..."
+                className="w-full rounded-xl border border-stroke bg-surface-800 px-4 py-3 text-foreground-900 outline-none transition-[border-color,box-shadow] placeholder:text-foreground-600-subtle focus:border-accent focus:shadow-[0_0_0_3px_var(--color-primary-ring)]"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold text-foreground-600">
+                Difficulty preference
+              </span>
+              <select
+                value={difficultyChoice}
+                onChange={(e) => setDifficultyChoice(e.target.value)}
+                className="w-full rounded-xl border border-stroke bg-surface-800 px-4 py-3 text-foreground-900 outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--color-primary-ring)]"
+              >
+                <option value="auto">Auto from my LeetCode level</option>
+                <option value="easy">Easy first</option>
+                <option value="medium">Medium first</option>
+                <option value="hard">Hard first</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold text-foreground-600">
+                Weeks
+              </span>
+              <select
+                value={weeks}
+                onChange={(e) => setWeeks(e.target.value)}
+                className="w-full rounded-xl border border-stroke bg-surface-800 px-4 py-3 text-foreground-900 outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--color-primary-ring)]"
+              >
+                {[1, 2, 3, 4, 6, 8, 12].map((w) => (
+                  <option key={w} value={String(w)}>
+                    {w} week{w === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold text-foreground-600">
+                Hours per week
+              </span>
+              <select
+                value={hoursPerWeek}
+                onChange={(e) => setHoursPerWeek(e.target.value)}
+                className="w-full rounded-xl border border-stroke bg-surface-800 px-4 py-3 text-foreground-900 outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--color-primary-ring)]"
+              >
+                {[2, 4, 6, 8, 10, 15, 20].map((h) => (
+                  <option key={h} value={String(h)}>
+                    {h}h / week
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div>
+            <span className="mb-2 block text-sm font-semibold text-foreground-600">
+              Focus topics
+            </span>
+            <TagInput
+              id="dsa-focus-topics"
+              value={focusTopics}
+              onChange={setFocusTopics}
+              suggestions={SUGGESTED_TOPICS}
+              placeholder="Dynamic Programming, Graphs..."
+            />
+            <p className="mt-2 text-xs text-foreground-600-subtle">
+              The plan also pulls in problems due for review based on what you
+              have already solved on LeetCode.
+            </p>
+          </div>
+        </>
+      ) : null}
 
       {isJobResearch ? (
         <>

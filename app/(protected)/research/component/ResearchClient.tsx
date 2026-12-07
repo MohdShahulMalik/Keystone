@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { addDsaProblemToPractice } from "@/app/actions/leetcode";
 import { getDefaultModelAction, startResearch } from "@/app/actions/research";
 import {
   getSearchSessionByAnyId,
@@ -10,9 +12,14 @@ import {
 } from "@/app/actions/search";
 import type { SearchSession } from "@/app/generated/prisma";
 import { AgentResponse } from "@/components/AgentResponse";
+import { DsaPlanPanel, DsaProblemCard } from "@/components/cards/dsa";
 import { JobListingCard } from "@/components/cards/listings";
 import { useResearchStream } from "@/hooks/useResearchStream";
 import { deriveSessionTitle } from "@/lib/opencode/prompts";
+import type {
+  DsaPlanPayload,
+  DsaProblemPayload,
+} from "@/lib/research/dsa-schema";
 import type { JobPayload } from "@/lib/research/job-schema";
 import type { JobListing } from "@/lib/types/jobs";
 import type { ModelRef } from "@/lib/types/opencode";
@@ -81,13 +88,16 @@ function toStringArray(value: unknown): string[] {
 function prefsFromDb(
   preferences: unknown,
   sdkDefault?: ModelRef | undefined,
+  mode: "job" | "dsa" = "job",
 ): UserPreferences | null {
   if (!preferences || typeof preferences !== "object") return null;
   const p = preferences as Record<string, unknown>;
   const jobTypes = toStringArray(p.jobTypes);
   const countries = toDisplayString(p.countries);
   const skills = toDisplayString(p.skills);
-  if (jobTypes.length === 0 && !countries && !skills) return null;
+  const goal = typeof p.goal === "string" ? p.goal : "";
+  if (mode === "dsa" ? !goal : jobTypes.length === 0 && !countries && !skills)
+    return null;
   const rawModel = p.model as
     | { providerID?: unknown; id?: unknown; variant?: unknown }
     | undefined;
@@ -121,6 +131,17 @@ function prefsFromDb(
     notes: typeof p.notes === "string" ? p.notes : "",
     ...(typeof p.resumeName === "string" ? { resumeName: p.resumeName } : {}),
     ...(typeof p.resumeId === "string" ? { resumeId: p.resumeId } : {}),
+    ...(mode === "dsa"
+      ? {
+          goal,
+          targetCompany:
+            typeof p.targetCompany === "string" ? p.targetCompany : "",
+          weeks: typeof p.weeks === "number" ? p.weeks : 4,
+          hoursPerWeek: typeof p.hoursPerWeek === "number" ? p.hoursPerWeek : 8,
+          difficultyPreference: toStringArray(p.difficultyPreference),
+          focusTags: toStringArray(p.focusTags).join(", "),
+        }
+      : {}),
   };
 }
 
@@ -146,6 +167,12 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historySegments, setHistorySegments] = useState<TextSegment[]>([]);
   const [historyJobs, setHistoryJobs] = useState<JobPayload[]>([]);
+  const [historyDsaPlan, setHistoryDsaPlan] = useState<DsaPlanPayload | null>(
+    null,
+  );
+  const [historyDsaProblems, setHistoryDsaProblems] = useState<
+    DsaProblemPayload[]
+  >([]);
   const [userPreferences, setUserPreferences] =
     useState<UserPreferences | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -194,6 +221,8 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
       setHistoryLoaded(false);
       setHistorySegments([]);
       setHistoryJobs([]);
+      setHistoryDsaPlan(null);
+      setHistoryDsaProblems([]);
       setUserPreferences(null);
       return;
     }
@@ -221,6 +250,8 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
           setHistoryLoaded(true);
           setHistorySegments([]);
           setHistoryJobs([]);
+          setHistoryDsaPlan(null);
+          setHistoryDsaProblems([]);
           return;
         }
 
@@ -229,6 +260,7 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
         const dbPrefs = prefsFromDb(
           (s as { preferences?: unknown }).preferences ?? null,
           sdkDefaultRef.current,
+          mode,
         );
         if (dbPrefs) setUserPreferences(dbPrefs);
         const h = await getSearchSessionHistory(s.id);
@@ -244,17 +276,55 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
           })),
         );
 
-        setHistoryJobs(
-          history.results.map((r, i) => {
-            const j = r.jobListingJson as unknown as JobPayload;
-            return {
-              ...j,
-              id: String(j.id ?? `${s.id}-db-${i}`),
-              sessionId: String(j.sessionId ?? s.openCodeSessionId),
-              seq: Number(j.seq ?? i),
-            };
-          }),
-        );
+        if (mode === "dsa") {
+          const planRow = history.results.find((r) => r.kind === "DSA_PLAN");
+          setHistoryDsaPlan(
+            planRow
+              ? ({
+                  ...(planRow.jobListingJson as unknown as DsaPlanPayload),
+                  id: String(
+                    (planRow.jobListingJson as DsaPlanPayload).id ??
+                      `${s.id}-plan`,
+                  ),
+                  sessionId: String(
+                    (planRow.jobListingJson as DsaPlanPayload).sessionId ??
+                      s.openCodeSessionId,
+                  ),
+                  seq: Number(
+                    (planRow.jobListingJson as DsaPlanPayload).seq ?? 0,
+                  ),
+                } as DsaPlanPayload)
+              : null,
+          );
+          setHistoryDsaProblems(
+            history.results
+              .filter((r) => r.kind === "DSA_PROBLEM")
+              .map((r, i) => {
+                const p = r.jobListingJson as unknown as DsaProblemPayload;
+                return {
+                  ...p,
+                  id: String(p.id ?? `${s.id}-dsa-${i}`),
+                  sessionId: String(p.sessionId ?? s.openCodeSessionId),
+                  seq: Number(p.seq ?? i + 1),
+                } as DsaProblemPayload;
+              }),
+          );
+          setHistoryJobs([]);
+        } else {
+          setHistoryDsaPlan(null);
+          setHistoryDsaProblems([]);
+          setHistoryJobs(
+            history.results.map((r, i) => {
+              const j = r.jobListingJson as unknown as JobPayload;
+              return {
+                ...j,
+                id: String(j.id ?? `${s.id}-db-${i}`),
+                sessionId: String(j.sessionId ?? s.openCodeSessionId),
+                seq: Number(j.seq ?? i),
+              };
+            }),
+          );
+        }
         // History settled: the live stream may now attach.
         setHistoryLoaded(true);
         setCheck("found");
@@ -271,7 +341,7 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
     return () => {
       cancelled = true;
     };
-  }, [urlSessionId]);
+  }, [urlSessionId, mode]);
 
   const isRunningDb = check === "found" && session?.status === "running";
   // Gate the live stream on the history load (see historyLoaded above).
@@ -282,6 +352,8 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
     {
       segments: historySegments,
       jobs: historyJobs,
+      dsaPlan: historyDsaPlan,
+      dsaProblems: historyDsaProblems,
     },
     { mode },
   );
@@ -322,24 +394,43 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
     live.reset();
     setHistorySegments([]);
     setHistoryJobs([]);
+    setHistoryDsaPlan(null);
+    setHistoryDsaProblems([]);
     setVisibleCount(20);
 
     try {
       const skills = toList(preferences.skills);
       const countries = toList(preferences.countries);
 
-      const { sessionId: newDbSessionId } = await startResearch({
-        jobTypes:
-          preferences.jobTypes.length > 0 ? preferences.jobTypes : ["Any"],
-        countries: countries.length > 0 ? countries : ["Current"],
-        skills: skills.length > 0 ? skills : ["General"],
-        notes: preferences.notes || undefined,
-        model: preferences.model,
-        modelLabel: preferences.modelLabel || undefined,
-        resumeName: preferences.resumeName || undefined,
-        resumeId: preferences.resumeId || undefined,
-        mode,
-      });
+      const { sessionId: newDbSessionId } = await startResearch(
+        mode === "dsa"
+          ? {
+              mode,
+              goal: preferences.goal ?? "",
+              targetCompany: preferences.targetCompany || undefined,
+              weeks: preferences.weeks ?? 4,
+              hoursPerWeek: preferences.hoursPerWeek ?? 8,
+              difficultyPreference: preferences.difficultyPreference ?? [],
+              focusTags: toList(preferences.focusTags ?? ""),
+              notes: preferences.notes || undefined,
+              model: preferences.model,
+              modelLabel: preferences.modelLabel || undefined,
+            }
+          : {
+              jobTypes:
+                preferences.jobTypes.length > 0
+                  ? preferences.jobTypes
+                  : ["Any"],
+              countries: countries.length > 0 ? countries : ["Current"],
+              skills: skills.length > 0 ? skills : ["General"],
+              notes: preferences.notes || undefined,
+              model: preferences.model,
+              modelLabel: preferences.modelLabel || undefined,
+              resumeName: preferences.resumeName || undefined,
+              resumeId: preferences.resumeId || undefined,
+              mode,
+            },
+      );
       router.replace(`?sessionId=${newDbSessionId}`);
     } catch (err) {
       setStartError(
@@ -434,32 +525,77 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
                         ? `${userPreferences.model.providerID}/${userPreferences.model.id}${userPreferences.model.variant ? `:${userPreferences.model.variant}` : ""}`
                         : "Unknown model")}
                   </div>
-                  <div>
-                    <span className="font-medium text-foreground-900">
-                      Job Types:
-                    </span>{" "}
-                    {userPreferences.jobTypes.join(", ")}
-                  </div>
-                  <div>
-                    <span className="font-medium text-foreground-900">
-                      Countries:
-                    </span>{" "}
-                    {userPreferences.countries || "Any"}
-                  </div>
-                  <div>
-                    <span className="font-medium text-foreground-900">
-                      Skills:
-                    </span>{" "}
-                    {userPreferences.skills || "None specified"}
-                  </div>
-                  {userPreferences.resumeName ? (
-                    <div>
-                      <span className="font-medium text-foreground-900">
-                        Resume:
-                      </span>{" "}
-                      {userPreferences.resumeName}
-                    </div>
-                  ) : null}
+                  {mode === "dsa" ? (
+                    <>
+                      <div>
+                        <span className="font-medium text-foreground-900">
+                          Goal:
+                        </span>{" "}
+                        {userPreferences.goal || "DSA practice"}
+                      </div>
+                      {userPreferences.targetCompany ? (
+                        <div>
+                          <span className="font-medium text-foreground-900">
+                            Target company:
+                          </span>{" "}
+                          {userPreferences.targetCompany}
+                        </div>
+                      ) : null}
+                      <div>
+                        <span className="font-medium text-foreground-900">
+                          Timeframe:
+                        </span>{" "}
+                        {userPreferences.weeks ?? 4} weeks ·{" "}
+                        {userPreferences.hoursPerWeek ?? 8}h/week
+                      </div>
+                      {userPreferences.focusTags ? (
+                        <div>
+                          <span className="font-medium text-foreground-900">
+                            Focus:
+                          </span>{" "}
+                          {userPreferences.focusTags}
+                        </div>
+                      ) : null}
+                      {userPreferences.difficultyPreference &&
+                      userPreferences.difficultyPreference.length > 0 ? (
+                        <div>
+                          <span className="font-medium text-foreground-900">
+                            Difficulty:
+                          </span>{" "}
+                          {userPreferences.difficultyPreference.join(", ")}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <span className="font-medium text-foreground-900">
+                          Job Types:
+                        </span>{" "}
+                        {userPreferences.jobTypes.join(", ")}
+                      </div>
+                      <div>
+                        <span className="font-medium text-foreground-900">
+                          Countries:
+                        </span>{" "}
+                        {userPreferences.countries || "Any"}
+                      </div>
+                      <div>
+                        <span className="font-medium text-foreground-900">
+                          Skills:
+                        </span>{" "}
+                        {userPreferences.skills || "None specified"}
+                      </div>
+                      {userPreferences.resumeName ? (
+                        <div>
+                          <span className="font-medium text-foreground-900">
+                            Resume:
+                          </span>{" "}
+                          {userPreferences.resumeName}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
                   {userPreferences.notes ? (
                     <div>
                       <span className="font-medium text-foreground-900">
@@ -480,6 +616,52 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
             onSelectSubagent={selectSubagent}
           />
         </div>
+
+        {mode === "dsa" && (live.dsaPlan || live.dsaProblems.length > 0) ? (
+          <section className="mt-12 space-y-4" aria-label="DSA practice plan">
+            {live.dsaPlan ? (
+              <DsaPlanPanel
+                plan={live.dsaPlan}
+                receivedCount={live.dsaProblems.length}
+              />
+            ) : null}
+
+            {live.dsaProblems.length > 0 ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="min-w-0 text-lg font-semibold break-words text-foreground-900">
+                    Problems{" "}
+                    <span className="ml-2 rounded-xl squircle bg-surface-800 px-2.5 py-1 text-xs font-medium text-foreground-600">
+                      {live.dsaProblems.length}
+                      {isStreaming ? " · streaming…" : ""}
+                    </span>
+                  </h3>
+                  <Link
+                    href="/dsa"
+                    className="text-xs font-medium text-accent underline-offset-4 hover:underline"
+                  >
+                    Open practice dashboard
+                  </Link>
+                </div>
+                {live.dsaProblems.map((problem) => (
+                  <DsaProblemCard
+                    key={problem.titleSlug}
+                    problem={problem}
+                    onAddToPractice={async (slug) => {
+                      await addDsaProblemToPractice(slug);
+                    }}
+                  />
+                ))}
+                {isStreaming ? (
+                  <p className="text-center text-xs text-foreground-600-subtle">
+                    Problems appear as the agent picks them from your LeetCode
+                    history — summary follows when planning finishes.
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+          </section>
+        ) : null}
 
         {mode === "job" && jobs.length > 0 ? (
           <section className="mt-12 space-y-4" aria-label="Job matches">
