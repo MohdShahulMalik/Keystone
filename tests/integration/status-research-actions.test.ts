@@ -226,7 +226,12 @@ describe("startResearch — happy path", () => {
     expect(createArg.data).toHaveProperty("preferences");
     await waitFor(() => expect(hubEnsureStarted).toHaveBeenCalled());
     await waitFor(() =>
-      expect(hubRegister).toHaveBeenCalledWith("db-1", "opencode-1", "maxum"),
+      expect(hubRegister).toHaveBeenCalledWith(
+        "db-1",
+        "opencode-1",
+        "maxum",
+        "job",
+      ),
     );
   });
 

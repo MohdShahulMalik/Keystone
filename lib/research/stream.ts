@@ -9,6 +9,13 @@ import type {
   ToolStateRunning,
 } from "@opencode-ai/sdk";
 import { db } from "@/lib/db";
+import {
+  type DsaPlanPayload,
+  type DsaProblemPayload,
+  dsaProblemUrl,
+  StreamedDsaPlanSchema,
+  StreamedDsaProblemSchema,
+} from "./dsa-schema";
 import type { StreamedJob } from "./job-schema";
 
 export function sse(event: string, data: unknown): string {
@@ -33,6 +40,7 @@ export interface StreamCtx {
   sessionId: string; // opencode parent session id
   dbSessionId: string; // SearchSession.id for FK
   userId: string; // owner of the SearchSession — used for JobListing writes
+  mode: "job" | "dsa"; // which JSON prefixes this stream strips and emits
   childSessions: Map<string, string>; // childSessionId (opencode) -> parentToolId (task tool id)
   buffers: { chunk: string; thinking: string };
   parts: Map<string, { sessionId: string; type: string }>; // partId -> {sessionId, type: "text" | "reasoning" | "tool"}
@@ -51,9 +59,14 @@ export interface StreamCtx {
   completedSubagents: Set<string>; // childSessionIds already reported completed
   emittedSubagents: Set<string>; // childSessionIds already announced via subagent.started
   // incremental job streaming
-  jobBuffers: Map<string, string>; // sessionID -> incomplete tail for JOB_JSON line
+  jobBuffers: Map<string, string>; // sessionID -> incomplete tail for a *_JSON line
   jobSeq: Map<string, number>; // sessionID -> monotonic seq for jobs
   emittedJobKeys: Set<string>; // dedup key: title|company|url
+  // DSA streaming (mode "dsa")
+  dsaSeq: Map<string, number>; // sessionID -> monotonic seq for plan/problems
+  emittedDsaSlugs: Set<string>; // dedup by titleSlug within this session
+  emittedDsaPlan: boolean; // at most one plan per session
+  dsaPersistPending: Promise<unknown>[]; // in-flight DSA persist writes
   // queued DB persist via lib/research/persist-jobs.ts bulkCreateJobsFromResearch
   jobPersistQueue: Map<string, StreamedJob[]>;
   jobPersistTimers: Map<string, ReturnType<typeof setTimeout>>;
@@ -255,7 +268,67 @@ function appendToOpenSegment(
 }
 
 const JOB_PREFIX = "JOB_JSON:";
-const JOB_PREFIX_TRIMMED = JOB_PREFIX; // we check trimmedStart
+const DSA_PLAN_PREFIX = "DSA_PLAN_JSON:";
+const DSA_PROBLEM_PREFIX = "DSA_PROBLEM_JSON:";
+
+function prefixesForMode(mode: "job" | "dsa"): string[] {
+  return mode === "dsa" ? [DSA_PLAN_PREFIX, DSA_PROBLEM_PREFIX] : [JOB_PREFIX];
+}
+
+/** Longest prefix of `prefixes` that `trimmedStart` begins with, if any. */
+function matchStreamPrefix(
+  trimmedStart: string,
+  prefixes: string[],
+): string | null {
+  let best: string | null = null;
+  for (const prefix of prefixes) {
+    if (
+      trimmedStart.startsWith(prefix) &&
+      (!best || prefix.length > best.length)
+    ) {
+      best = prefix;
+    }
+  }
+  return best;
+}
+
+function parseJsonObject(jsonStr: string): Record<string, unknown> | null {
+  const trimmed = jsonStr.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start === -1 || end === -1) return null;
+    try {
+      const parsed = JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+      return parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function dispatchStreamLine(
+  ctx: StreamCtx,
+  sessionID: string,
+  prefix: string,
+  jsonStr: string,
+) {
+  if (prefix === DSA_PLAN_PREFIX) {
+    tryEmitDsaPlan(ctx, sessionID, jsonStr);
+  } else if (prefix === DSA_PROBLEM_PREFIX) {
+    tryEmitDsaProblem(ctx, sessionID, jsonStr);
+  } else {
+    tryEmitSingleJob(ctx, sessionID, jsonStr);
+  }
+}
 
 function makeJobKey(job: {
   title: string;
@@ -535,12 +608,165 @@ function tryEmitSingleJob(ctx: StreamCtx, sessionID: string, jsonStr: string) {
     });
 }
 
+function trackDsaPersist(ctx: StreamCtx, work: Promise<unknown>): void {
+  // Attach a handler now so a rejection landing before completion time is
+  // not an unhandled rejection; maybeCompleteParent still observes it via
+  // allSettled on the original promise.
+  work.catch(() => undefined);
+  ctx.dsaPersistPending.push(work);
+}
+
+function nextDsaSeq(ctx: StreamCtx, sessionID: string): number {
+  const seq = (ctx.dsaSeq.get(sessionID) ?? 0) + 1;
+  ctx.dsaSeq.set(sessionID, seq);
+  return seq;
+}
+
+function tryEmitDsaPlan(ctx: StreamCtx, sessionID: string, jsonStr: string) {
+  if (sessionID !== ctx.sessionId) return;
+  if (ctx.emittedDsaPlan) return;
+  const maybe = parseJsonObject(jsonStr);
+  if (!maybe) return;
+
+  const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+  const intOr = (v: unknown, fallback: number): number => {
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) ? Math.round(n) : fallback;
+  };
+  const strArray = (v: unknown): string[] =>
+    Array.isArray(v)
+      ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "")
+      : [];
+
+  const mixRaw =
+    maybe.difficultyMix && typeof maybe.difficultyMix === "object"
+      ? (maybe.difficultyMix as Record<string, unknown>)
+      : {};
+  const normalized = {
+    goal: str(maybe.goal) || "DSA practice",
+    targetCompany: str(maybe.targetCompany) || null,
+    totalProblems: Math.max(0, Math.min(200, intOr(maybe.totalProblems, 0))),
+    weeks: Math.max(1, Math.min(52, intOr(maybe.weeks, 4))),
+    hoursPerWeek: Math.max(1, Math.min(60, intOr(maybe.hoursPerWeek, 8))),
+    difficultyMix: {
+      Easy: Math.max(0, intOr(mixRaw.Easy, 0)),
+      Medium: Math.max(0, intOr(mixRaw.Medium, 0)),
+      Hard: Math.max(0, intOr(mixRaw.Hard, 0)),
+    },
+    focusTags: strArray(maybe.focusTags),
+    countRationale:
+      str(maybe.countRationale) || "No rationale provided by the agent.",
+    planRationale:
+      str(maybe.planRationale) || "No rationale provided by the agent.",
+  };
+  const parsed = StreamedDsaPlanSchema.safeParse(normalized);
+  if (!parsed.success) return;
+
+  ctx.emittedDsaPlan = true;
+  const payload: DsaPlanPayload = {
+    id: `${sessionID}-plan`,
+    sessionId: sessionID,
+    seq: nextDsaSeq(ctx, sessionID),
+    ...parsed.data,
+    targetCompany: parsed.data.targetCompany ?? null,
+  };
+  ctx.send(sse("dsa.plan", payload));
+  trackDsaPersist(
+    ctx,
+    (async () => {
+      const { persistDsaPlanFromResearch } = await import("./persist-dsa");
+      await persistDsaPlanFromResearch({
+        userId: ctx.userId,
+        dbSessionId: ctx.dbSessionId,
+        payload,
+      });
+    })(),
+  );
+}
+
+function tryEmitDsaProblem(ctx: StreamCtx, sessionID: string, jsonStr: string) {
+  if (sessionID !== ctx.sessionId) return;
+  const maybe = parseJsonObject(jsonStr);
+  if (!maybe) return;
+
+  const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+  const titleSlug = str(maybe.titleSlug).toLowerCase();
+  if (!titleSlug || !/^[a-z0-9-]+$/.test(titleSlug)) return;
+  if (ctx.emittedDsaSlugs.has(titleSlug)) return;
+
+  const difficultyRaw = str(maybe.difficulty);
+  const difficulty =
+    difficultyRaw === "Easy" ||
+    difficultyRaw === "Medium" ||
+    difficultyRaw === "Hard"
+      ? difficultyRaw
+      : "Medium";
+  const kind = str(maybe.kind) === "review" ? "review" : "new";
+  const strArray = (v: unknown): string[] =>
+    Array.isArray(v)
+      ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "")
+      : [];
+  const priorityRaw =
+    typeof maybe.priority === "number" ? Math.round(maybe.priority) : null;
+  const minutesRaw =
+    typeof maybe.estimatedMinutes === "number"
+      ? Math.round(maybe.estimatedMinutes)
+      : null;
+
+  const normalized = {
+    title: str(maybe.title) || titleSlug,
+    titleSlug,
+    frontendId: str(maybe.frontendId),
+    difficulty,
+    topicTags: strArray(maybe.topicTags),
+    // Always canonical: the agent's URL is untrusted and often hallucinated.
+    url: dsaProblemUrl(titleSlug),
+    kind,
+    reason: str(maybe.reason) || "Recommended for your goal.",
+    priority:
+      priorityRaw !== null && priorityRaw >= 1
+        ? priorityRaw
+        : ctx.emittedDsaSlugs.size + 1,
+    ...(minutesRaw !== null && minutesRaw >= 5 && minutesRaw <= 300
+      ? { estimatedMinutes: minutesRaw }
+      : {}),
+    companyTags: strArray(maybe.companyTags),
+    reviewDueAt: str(maybe.reviewDueAt) || null,
+  };
+  const parsed = StreamedDsaProblemSchema.safeParse(normalized);
+  if (!parsed.success) return;
+
+  ctx.emittedDsaSlugs.add(titleSlug);
+  const payload: DsaProblemPayload = {
+    id: `${sessionID}-${titleSlug}`,
+    sessionId: sessionID,
+    seq: nextDsaSeq(ctx, sessionID),
+    ...parsed.data,
+    url: parsed.data.url ?? dsaProblemUrl(titleSlug),
+    companyTags: parsed.data.companyTags ?? [],
+    reviewDueAt: parsed.data.reviewDueAt ?? null,
+  };
+  ctx.send(sse("dsa.problem", payload));
+  trackDsaPersist(
+    ctx,
+    (async () => {
+      const { persistDsaProblemFromResearch } = await import("./persist-dsa");
+      await persistDsaProblemFromResearch({
+        userId: ctx.userId,
+        dbSessionId: ctx.dbSessionId,
+        payload,
+      });
+    })(),
+  );
+}
+
 function stripJobLines(
   ctx: StreamCtx,
   sessionID: string,
   rawDelta: string,
 ): string {
-  // combine with any pending tail from previous incomplete JOB_JSON line
+  const prefixes = prefixesForMode(ctx.mode);
+  // combine with any pending tail from previous incomplete *_JSON line
   const prevTail = ctx.jobBuffers.get(sessionID) ?? "";
   let pending = prevTail + rawDelta;
   let filtered = "";
@@ -552,9 +778,14 @@ function stripJobLines(
     const line = pending.slice(0, nlIdx + 1); // include newline
     pending = pending.slice(nlIdx + 1);
     const trimmedStart = line.trimStart();
-    if (trimmedStart.startsWith(JOB_PREFIX_TRIMMED)) {
-      const jsonStr = trimmedStart.slice(JOB_PREFIX_TRIMMED.length);
-      tryEmitSingleJob(ctx, sessionID, jsonStr);
+    const prefix = matchStreamPrefix(trimmedStart, prefixes);
+    if (prefix) {
+      dispatchStreamLine(
+        ctx,
+        sessionID,
+        prefix,
+        trimmedStart.slice(prefix.length),
+      );
       // drop this line from narrative entirely
       continue;
     }
@@ -562,31 +793,20 @@ function stripJobLines(
   }
 
   // pending is remainder without \n
-  // Heuristic: if remainder looks like it could be the start/middle of a JOB_JSON line, buffer it
-  // covers splits like "JOB", "JOB_JSON:", "JOB_JSON: {\"title\""
+  // Buffer it if it could be the start/middle of a *_JSON line. Covers
+  // splits like "JOB", "DSA_PL", "DSA_PROBLEM_JSON:", "JOB_JSON: {\"title\""
   const trimmedPending = pending.trimStart();
-  const isPotentialJobStart =
-    pending.length > 0 &&
-    (trimmedPending.length === 0 ||
-      JOB_PREFIX.startsWith(trimmedPending) ||
-      trimmedPending.startsWith(JOB_PREFIX) ||
-      trimmedPending.startsWith("JOB") ||
-      // already inside JSON fragment after prefix but no newline yet: keep buffered only if we saw prefix earlier
-      // we detect that prevTail already held a JOB prefix and we never completed
-      (prevTail.trimStart().startsWith(JOB_PREFIX) &&
-        pending.length > prevTail.length));
+  const couldBePrefixStart =
+    trimmedPending.length > 0 &&
+    (prefixes.some((p) => p.startsWith(trimmedPending)) ||
+      matchStreamPrefix(trimmedPending, prefixes) !== null ||
+      prefixes.some((p) => trimmedPending.startsWith(p.slice(0, 3))));
 
-  // More robust: if previous tail was a partial job line, keep buffering until newline
+  // If previous tail was a partial *_JSON line, keep buffering until newline
   const wasInJob =
-    prevTail.trimStart().startsWith(JOB_PREFIX) && !prevTail.includes("\n");
-  if (wasInJob) {
-    // pending still part of same job line
-    ctx.jobBuffers.set(sessionID, pending);
-    return filtered;
-  }
-
-  if (isPotentialJobStart && trimmedPending.startsWith("JOB")) {
-    // Could be "JOB_JSON: ..." split across chunks without newline yet
+    matchStreamPrefix(prevTail.trimStart(), prefixes) !== null &&
+    !prevTail.includes("\n");
+  if (wasInJob || (pending.length > 0 && couldBePrefixStart)) {
     ctx.jobBuffers.set(sessionID, pending);
     return filtered;
   }
@@ -642,16 +862,18 @@ export function handlePartDelta(ctx: StreamCtx, props: PartDeltaProperties) {
 }
 
 export function flushPendingJobs(ctx: StreamCtx) {
+  const prefixes = prefixesForMode(ctx.mode);
   for (const [sid, tail] of ctx.jobBuffers) {
     const trimmed = tail.trimStart();
-    if (trimmed.startsWith(JOB_PREFIX)) {
-      const jsonStr = trimmed.slice(JOB_PREFIX.length);
+    const prefix = matchStreamPrefix(trimmed, prefixes);
+    if (prefix) {
+      const jsonStr = trimmed.slice(prefix.length);
       if (jsonStr.trim()) {
-        tryEmitSingleJob(ctx, sid, jsonStr);
+        dispatchStreamLine(ctx, sid, prefix, jsonStr);
       }
       ctx.jobBuffers.set(sid, "");
     } else {
-      // subagent tails that look like JOB_JSON are dropped silently (no emit)
+      // subagent tails that look like *_JSON are dropped silently (no emit)
       if (sid !== ctx.sessionId) ctx.jobBuffers.set(sid, "");
     }
   }
@@ -1069,12 +1291,14 @@ export function createStreamCtx(
   dbSessionId: string,
   userId: string,
   send: (text: string) => void,
+  mode: "job" | "dsa" = "job",
 ): StreamCtx {
   const childSessions = new Map<string, string>();
   const ctx: StreamCtx = {
     sessionId: openCodeSessionId,
     dbSessionId,
     userId,
+    mode,
     childSessions,
     buffers: { chunk: "", thinking: "" },
     parts: new Map(),
@@ -1091,6 +1315,10 @@ export function createStreamCtx(
     jobBuffers: new Map(),
     jobSeq: new Map(),
     emittedJobKeys: new Set(),
+    dsaSeq: new Map(),
+    emittedDsaSlugs: new Set(),
+    emittedDsaPlan: false,
+    dsaPersistPending: [],
     jobPersistQueue: new Map(),
     jobPersistTimers: new Map(),
     jobPersistAttempts: new Map(),
@@ -1186,7 +1414,7 @@ export async function completeSearchSession(dbSessionId: string) {
     });
     if (!existing || existing.status === "completed") return;
     const resultCount = await db.searchResult.count({
-      where: { sessionId: dbSessionId },
+      where: { sessionId: dbSessionId, kind: { not: "DSA_PLAN" } },
     });
     await db.searchSession.update({
       where: { id: dbSessionId },
@@ -1257,6 +1485,24 @@ async function maybeCompleteParent(
       sse("error", { message: "Job persist failed — listings incomplete" }),
     );
     return;
+  }
+  if (ctx.mode === "dsa" && ctx.dsaPersistPending.length > 0) {
+    const results = await Promise.allSettled(ctx.dsaPersistPending);
+    ctx.dsaPersistPending = [];
+    if (results.some((r) => r.status === "rejected")) {
+      console.error("[research] DSA persist failed", {
+        dbSessionId: ctx.dbSessionId,
+        rejected: results.filter((r) => r.status === "rejected").length,
+      });
+      await failSearchSession(
+        ctx.dbSessionId,
+        "DSA plan persist failed — plan incomplete",
+      );
+      ctx.send(
+        sse("error", { message: "DSA plan persist failed — plan incomplete" }),
+      );
+      return;
+    }
   }
   await completeSearchSession(ctx.dbSessionId);
   if (opts.idle) ctx.send(sse("status", { status: "idle" }));
@@ -1392,6 +1638,8 @@ export async function handleHubEvent(ctx: StreamCtx, raw: StreamEvent) {
       await flush(ctx);
       flushPendingJobs(ctx);
       await flushJobPersistQueue(ctx);
+      await Promise.allSettled(ctx.dsaPersistPending);
+      ctx.dsaPersistPending = [];
       for (const t of ctx.jobPersistTimers.values()) clearTimeout(t);
       ctx.jobPersistTimers.clear();
       const message =

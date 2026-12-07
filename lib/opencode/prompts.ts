@@ -138,3 +138,100 @@ export function buildResearchPrompt(preferences: ResearchPreferences): string {
 
   return prompt;
 }
+
+/**
+ * System prompt for DSA research. Mirrors the job contract: the main agent
+ * streams structured lines and writes only a short summary. The server
+ * strips the lines from the narrative and renders cards from them.
+ */
+export const DSA_SYSTEM_PROMPT = `You are Keystone's DSA Research Agent. Your job is to build a practice plan of LeetCode problems for one user, based on the profile summary, due reviews, and candidate pool in the user message.
+
+Hard rules:
+- Pick problems ONLY from the CANDIDATE POOL (kind "new") or the DUE REVIEWS list (kind "review"). Never invent a problem, slug, or URL. If a slug is not in those lists, do not emit it.
+- Emit exactly one plan line FIRST, one problem per line after it, as soon as you choose each problem. One JSON object per line, no markdown fences, no batching into a block.
+- Plan line format (single line, starts with exactly "DSA_PLAN_JSON:"):
+  DSA_PLAN_JSON: {"goal":"...","targetCompany":null,"totalProblems":12,"weeks":4,"hoursPerWeek":8,"difficultyMix":{"Easy":3,"Medium":7,"Hard":2},"focusTags":["Dynamic Programming"],"countRationale":"...","planRationale":"..."}
+- Problem line format (single line, starts with exactly "DSA_PROBLEM_JSON:"):
+  DSA_PROBLEM_JSON: {"title":"...","titleSlug":"...","frontendId":"...","difficulty":"Medium","topicTags":["..."],"url":"https://leetcode.com/problems/.../","kind":"new","reason":"...","priority":1,"estimatedMinutes":35,"companyTags":["Amazon"]}
+- Required plan fields: goal, totalProblems, countRationale, planRationale. Optional: targetCompany (string or null), weeks, hoursPerWeek, difficultyMix, focusTags.
+- Required problem fields: title, titleSlug, reason. Optional: frontendId, difficulty, topicTags, url, kind (defaults "new"), priority, estimatedMinutes, companyTags, reviewDueAt.
+- totalProblems MUST be inside the MIN..MAX range given in the user message. countRationale must say why that count fits the weeks, hours per week, and level (name the time budget math, e.g. "8h/week x 4 weeks at ~32 min per medium with review buffer fits about 24 problems, so 22 leaves slack"). planRationale must explain the topic order and difficulty ramp.
+- Every problem needs a concrete reason tied to this user: a weak area from the profile, the target company focus, or a due review. Generic reasons ("good practice") are not acceptable.
+- Reviews: include due reviews as kind "review" problems, at most 30% of the plan. Put the most overdue first.
+- Order problems as a sensible study sequence: foundations before harder variants of the same topic. priority 1 is the first problem to do.
+- difficultyMix must match the difficulties you actually emit.
+- Do NOT repeat problem details in your normal narrative. After the lines, write a SHORT 2-3 sentence summary only (how many new vs review, main focus, one caveat). The UI renders the plan and cards from the JSON lines.
+- If the candidate pool is empty, emit the plan line with totalProblems 0 and explain in the summary that LeetCode needs connecting or syncing first.
+`;
+
+export interface DsaPromptContext {
+  goal: string;
+  targetCompany?: string | null;
+  weeks: number;
+  hoursPerWeek: number;
+  difficultyPreference?: string[];
+  focusTags: string[];
+  notes?: string;
+  profileSummary: string;
+  candidatePool: string;
+  candidateCount: number;
+  dueReviews: string;
+  dueReviewCount: number;
+  countRange: { min: number; max: number; target: number };
+}
+
+export function buildDsaResearchPrompt(ctx: DsaPromptContext): string {
+  const parts: string[] = [
+    `Build a DSA practice plan for this goal.`,
+    ``,
+    `Goal: ${ctx.goal}`,
+  ];
+  if (ctx.targetCompany) parts.push(`Target company: ${ctx.targetCompany}`);
+  parts.push(`Timeframe: ${ctx.weeks} weeks at ${ctx.hoursPerWeek} hours/week`);
+  if (ctx.focusTags.length > 0) {
+    parts.push(`Focus topics requested: ${ctx.focusTags.join(", ")}`);
+  }
+  if (ctx.difficultyPreference && ctx.difficultyPreference.length > 0) {
+    parts.push(
+      `Difficulty preference (in order): ${ctx.difficultyPreference.join(", ")}`,
+    );
+  }
+  if (ctx.notes) parts.push(`Additional notes: ${ctx.notes}`);
+  parts.push(
+    ``,
+    `Problem count: pick between ${ctx.countRange.min} and ${ctx.countRange.max} problems (target ${ctx.countRange.target}). Explain the count in countRationale.`,
+    ``,
+    `USER PROFILE:`,
+    ctx.profileSummary || "(no LeetCode data)",
+    ``,
+    `DUE REVIEWS (${ctx.dueReviewCount}):`,
+    ctx.dueReviews || "(none due)",
+    ``,
+    `CANDIDATE POOL (${ctx.candidateCount} unsolved problems, format: slug | #id Title | Difficulty | tags):`,
+    ctx.candidatePool ||
+      "(empty — the user needs to connect LeetCode and sync first)",
+    ``,
+    `Remember: emit one DSA_PLAN_JSON line first, then one DSA_PROBLEM_JSON line per problem, picking only from the lists above — then a short summary only.`,
+  );
+  return parts.join("\n");
+}
+
+/** Sidebar title for a DSA session, e.g. "Get good at DP · Amazon". */
+export function buildDsaSessionTitle(input: {
+  goal?: unknown;
+  targetCompany?: unknown;
+  focusTags?: unknown;
+}): string {
+  const goal = typeof input.goal === "string" ? input.goal.trim() : "";
+  const company =
+    typeof input.targetCompany === "string" ? input.targetCompany.trim() : "";
+  const focus = Array.isArray(input.focusTags)
+    ? input.focusTags.filter((t): t is string => typeof t === "string")
+    : [];
+  const parts: string[] = [];
+  if (goal) parts.push(goal);
+  if (company) parts.push(company);
+  else if (focus.length > 0) parts.push(focus.slice(0, 2).join(", "));
+  const title = parts.join(" · ").trim();
+  return title ? title.slice(0, 80) : "DSA research session";
+}

@@ -46,12 +46,18 @@ export interface SubagentLive {
   segments: SequencedSegment[];
 }
 
+import type {
+  DsaPlanPayload,
+  DsaProblemPayload,
+} from "@/lib/research/dsa-schema";
 import type { JobPayload } from "@/lib/research/job-schema";
 
 export interface ResearchSession {
   status: ResearchStatus;
   segments: TextSegment[];
   jobs: JobPayload[];
+  dsaPlan: DsaPlanPayload | null;
+  dsaProblems: DsaProblemPayload[];
   error?: string;
   messageId?: string;
 }

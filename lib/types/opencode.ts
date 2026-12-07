@@ -55,3 +55,13 @@ export interface ResearchPreferences {
   notes?: string; // Additional notes
   resumeContent?: string; // Extracted resume text
 }
+
+export interface DsaResearchPreferences {
+  goal: string;
+  targetCompany?: string;
+  weeks: number;
+  hoursPerWeek: number;
+  difficultyPreference?: string[];
+  focusTags: string[];
+  notes?: string;
+}

@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type DsaPlanPayload,
+  type DsaProblemPayload,
+  StreamedDsaPlanSchema,
+  StreamedDsaProblemSchema,
+} from "@/lib/research/dsa-schema";
 import type { JobPayload } from "@/lib/research/job-schema";
 import { StreamedJobSchema } from "@/lib/research/job-schema";
 import type {
@@ -23,6 +29,8 @@ const initialState: ResearchSession = {
   status: "idle",
   segments: [],
   jobs: [],
+  dsaPlan: null,
+  dsaProblems: [],
 };
 
 // Text/thinking deltas are emitted with the pre-increment seq (server persists
@@ -119,7 +127,12 @@ function parseEvent<T>(event: MessageEvent): T | null {
 
 export function useResearchStream(
   sessionId: string | null,
-  initial?: { segments?: ResearchSession["segments"]; jobs?: JobPayload[] },
+  initial?: {
+    segments?: ResearchSession["segments"];
+    jobs?: JobPayload[];
+    dsaPlan?: DsaPlanPayload | null;
+    dsaProblems?: DsaProblemPayload[];
+  },
   options?: { mode?: "job" | "dsa" },
 ) {
   const [state, setState] = useState<ResearchSession>(initialState);
@@ -140,8 +153,11 @@ export function useResearchStream(
 
   const seedSegments = initial?.segments ?? [];
   const seedJobs = initial?.jobs ?? [];
+  const seedDsaPlan = initial?.dsaPlan ?? null;
+  const seedDsaProblems = initial?.dsaProblems ?? [];
   const seedSegLen = seedSegments.length;
   const seedJobLen = seedJobs.length;
+  const seedDsaLen = seedDsaProblems.length + (seedDsaPlan ? 1 : 0);
 
   // text/thinking deltas append into the segment at their live seq; tool
   // events replace the segment at their own seq (server already bumps ctx.seq
@@ -207,7 +223,7 @@ export function useResearchStream(
     setSubagentLive({});
     setState({
       status:
-        seedSegLen > 0 || seedJobLen > 0
+        seedSegLen > 0 || seedJobLen > 0 || seedDsaLen > 0
           ? sessionId
             ? "connecting"
             : "completed"
@@ -216,8 +232,10 @@ export function useResearchStream(
             : "idle",
       segments: seedSegments,
       jobs: seedJobs,
+      dsaPlan: seedDsaPlan,
+      dsaProblems: seedDsaProblems,
     });
-  }, [sessionId, seedSegLen, seedJobLen]);
+  }, [sessionId, seedSegLen, seedJobLen, seedDsaLen]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -755,6 +773,109 @@ export function useResearchStream(
               return prev;
             }
             return { ...prev, jobs: [...prev.jobs, job] };
+          });
+        } catch {}
+      });
+
+      es.addEventListener("dsa.plan", (e) => {
+        ensureRunning();
+        try {
+          const raw = JSON.parse(e.data) as Record<string, unknown>;
+          const str = (v: unknown): string =>
+            typeof v === "string" ? v.trim() : "";
+          const difficultyMixRaw =
+            raw.difficultyMix && typeof raw.difficultyMix === "object"
+              ? (raw.difficultyMix as Record<string, unknown>)
+              : {};
+          const num = (v: unknown): number =>
+            typeof v === "number" && Number.isFinite(v) ? v : 0;
+          const parsed = StreamedDsaPlanSchema.safeParse({
+            goal: str(raw.goal) || "DSA practice",
+            targetCompany: str(raw.targetCompany) || null,
+            totalProblems: num(raw.totalProblems),
+            weeks: num(raw.weeks) || 4,
+            hoursPerWeek: num(raw.hoursPerWeek) || 8,
+            difficultyMix: {
+              Easy: num(difficultyMixRaw.Easy),
+              Medium: num(difficultyMixRaw.Medium),
+              Hard: num(difficultyMixRaw.Hard),
+            },
+            focusTags: Array.isArray(raw.focusTags)
+              ? raw.focusTags.filter((x): x is string => typeof x === "string")
+              : [],
+            countRationale:
+              str(raw.countRationale) || "No rationale provided by the agent.",
+            planRationale:
+              str(raw.planRationale) || "No rationale provided by the agent.",
+          });
+          if (!parsed.success) return;
+          const plan: DsaPlanPayload = {
+            id: String(raw.id ?? `dsa-plan-${Date.now()}`),
+            sessionId: String(raw.sessionId ?? sessionId ?? ""),
+            seq: Number(raw.seq ?? 0),
+            ...parsed.data,
+            targetCompany: parsed.data.targetCompany ?? null,
+          };
+          setState((prev) =>
+            prev.dsaPlan ? prev : { ...prev, dsaPlan: plan },
+          );
+        } catch {}
+      });
+
+      es.addEventListener("dsa.problem", (e) => {
+        ensureRunning();
+        try {
+          const raw = JSON.parse(e.data) as Record<string, unknown>;
+          const str = (v: unknown): string =>
+            typeof v === "string" ? v.trim() : "";
+          const titleSlug = str(raw.titleSlug).toLowerCase();
+          if (!titleSlug || !str(raw.title)) return;
+          const difficulty =
+            str(raw.difficulty) === "Easy" || str(raw.difficulty) === "Hard"
+              ? str(raw.difficulty)
+              : "Medium";
+          const parsed = StreamedDsaProblemSchema.safeParse({
+            title: str(raw.title),
+            titleSlug,
+            frontendId: str(raw.frontendId),
+            difficulty,
+            topicTags: Array.isArray(raw.topicTags)
+              ? raw.topicTags.filter((x): x is string => typeof x === "string")
+              : [],
+            url: /^https?:\/\//i.test(str(raw.url))
+              ? str(raw.url)
+              : `https://leetcode.com/problems/${titleSlug}/`,
+            kind: str(raw.kind) === "review" ? "review" : "new",
+            reason: str(raw.reason) || "Recommended for your goal.",
+            priority:
+              typeof raw.priority === "number" && raw.priority >= 1
+                ? Math.round(raw.priority)
+                : 1,
+            ...(typeof raw.estimatedMinutes === "number"
+              ? { estimatedMinutes: Math.round(raw.estimatedMinutes) }
+              : {}),
+            companyTags: Array.isArray(raw.companyTags)
+              ? raw.companyTags.filter(
+                  (x): x is string => typeof x === "string",
+                )
+              : [],
+            reviewDueAt: str(raw.reviewDueAt) || null,
+          });
+          if (!parsed.success) return;
+          const problem: DsaProblemPayload = {
+            id: String(raw.id ?? `dsa-${titleSlug}`),
+            sessionId: String(raw.sessionId ?? sessionId ?? ""),
+            seq: Number(raw.seq ?? 0),
+            ...parsed.data,
+            url: parsed.data.url ?? null,
+            companyTags: parsed.data.companyTags ?? [],
+            reviewDueAt: parsed.data.reviewDueAt ?? null,
+          };
+          setState((prev) => {
+            if (prev.dsaProblems.some((p) => p.titleSlug === titleSlug)) {
+              return prev;
+            }
+            return { ...prev, dsaProblems: [...prev.dsaProblems, problem] };
           });
         } catch {}
       });

@@ -28,7 +28,11 @@ export async function getSearchSessionsWithMetaData(
           preferences: true,
           resultCount: true,
           updatedAt: true,
-          _count: { select: { results: true } },
+          _count: {
+            select: {
+              results: { where: { kind: { not: "DSA_PLAN" } } },
+            },
+          },
         },
         where: {
           userId,
@@ -96,7 +100,12 @@ export async function getSearchSessionHistory(dbSessionId: string): Promise<{
     toolId: string | null;
     timeTaken: string | null;
   }[];
-  results: { id: string; jobListingJson: unknown }[];
+  results: Array<{
+    id: string;
+    jobListingJson: unknown;
+    kind: string;
+    dsaProblemSlug: string | null;
+  }>;
 } | null> {
   // Ownership gate: only the session owner may read its history. Returns
   // null (not empty data) so callers can distinguish "not yours" from "empty".
@@ -131,7 +140,12 @@ export async function getSearchSessionHistory(dbSessionId: string): Promise<{
     withResilientDb(
       () =>
         db.searchResult.findMany({
-          select: { id: true, jobListingJson: true },
+          select: {
+            id: true,
+            jobListingJson: true,
+            kind: true,
+            dsaProblemSlug: true,
+          },
           where: { sessionId: owned.id },
           take: 2000,
         }),

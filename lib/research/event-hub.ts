@@ -87,7 +87,7 @@ async function hydrateEntry(entry: HubEntry): Promise<void> {
       db.searchResult
         .findMany({
           where: { sessionId: dbSessionId },
-          select: { jobListingJson: true },
+          select: { jobListingJson: true, kind: true, dsaProblemSlug: true },
         })
         .catch(() => []),
     ]);
@@ -173,6 +173,23 @@ async function hydrateEntry(entry: HubEntry): Promise<void> {
       if (typeof j.seq === "number" && j.seq > maxJobSeq) maxJobSeq = j.seq;
     }
     ctx.jobSeq.set(ctx.sessionId, Math.max(maxJobSeq, results.length));
+
+    // Seed DSA dedup/seq the same way so a hub restart mid-plan cannot
+    // re-emit a problem the client already has.
+    if (ctx.mode === "dsa") {
+      let maxDsaSeq = 0;
+      for (const r of results) {
+        const j = r.jobListingJson as unknown as Record<string, unknown> | null;
+        if (!j || typeof j !== "object") continue;
+        if (r.kind === "DSA_PLAN") ctx.emittedDsaPlan = true;
+        const slug =
+          r.dsaProblemSlug ??
+          (typeof j.titleSlug === "string" ? j.titleSlug : null);
+        if (slug) ctx.emittedDsaSlugs.add(slug);
+        if (typeof j.seq === "number" && j.seq > maxDsaSeq) maxDsaSeq = j.seq;
+      }
+      ctx.dsaSeq.set(ctx.sessionId, maxDsaSeq);
+    }
   } catch (error) {
     console.error("[research-hub] hydrate failed", { dbSessionId, error });
   }
@@ -182,6 +199,7 @@ export async function register(
   dbSessionId: string,
   openCodeSessionId: string,
   userId: string,
+  mode: "job" | "dsa" = "job",
 ): Promise<void> {
   const state = getState();
   const existing = state.sessions.get(dbSessionId);
@@ -190,8 +208,12 @@ export async function register(
     dbSessionId,
     openCodeSessionId,
     userId,
-    ctx: createStreamCtx(openCodeSessionId, dbSessionId, userId, (text) =>
-      fanout(dbSessionId, text),
+    ctx: createStreamCtx(
+      openCodeSessionId,
+      dbSessionId,
+      userId,
+      (text) => fanout(dbSessionId, text),
+      mode,
     ),
   };
   state.sessions.set(dbSessionId, entry);
@@ -203,11 +225,16 @@ async function resumeRunningSessions(): Promise<void> {
   try {
     const running = await db.searchSession.findMany({
       where: { status: "running" },
-      select: { id: true, openCodeSessionId: true, userId: true },
+      select: { id: true, openCodeSessionId: true, userId: true, mode: true },
     });
     for (const s of running) {
       if (!getState().sessions.has(s.id)) {
-        await register(s.id, s.openCodeSessionId, s.userId);
+        await register(
+          s.id,
+          s.openCodeSessionId,
+          s.userId,
+          s.mode === "dsa" ? "dsa" : "job",
+        );
       }
     }
   } catch (error) {
@@ -314,6 +341,8 @@ export async function flushAllSessions(): Promise<void> {
       await flush(entry.ctx);
       flushPendingJobs(entry.ctx);
       await flushJobPersistQueue(entry.ctx);
+      await Promise.allSettled(entry.ctx.dsaPersistPending);
+      entry.ctx.dsaPersistPending = [];
     } catch {}
   }
 }

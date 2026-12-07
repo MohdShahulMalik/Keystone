@@ -1,9 +1,18 @@
 "use server";
 
 import { z } from "zod";
+import type { Prisma } from "@/app/generated/prisma";
 import { db } from "@/lib/db";
 import { getDbReadTimeoutMs, withResilientDb } from "@/lib/db-errors";
-import { buildResearchPrompt, buildSessionTitle } from "@/lib/opencode/prompts";
+import { buildDsaResearchContext } from "@/lib/leetcode/context";
+import { accountCookies, ensureCatalog } from "@/lib/leetcode/sync";
+import {
+  buildDsaResearchPrompt,
+  buildDsaSessionTitle,
+  buildResearchPrompt,
+  buildSessionTitle,
+  DSA_SYSTEM_PROMPT,
+} from "@/lib/opencode/prompts";
 import {
   createResearchSession,
   deleteResearchSession,
@@ -16,14 +25,24 @@ import { requireUserId } from "@/lib/session-guard";
 import type { ModelRef, ResearchPreferences } from "@/lib/types/opencode";
 
 const startResearchSchema = z.object({
-  jobTypes: z.array(z.string()).min(1, "At least one job type is required"),
-  countries: z.array(z.string()).min(1, "At least one country is required"),
-  skills: z.array(z.string()).min(1, "At least one skill is required"),
+  // Job-mode fields. Optional at the schema level because DSA mode does not
+  // collect them; the per-mode checks in startResearch keep the original
+  // required-field errors for job mode.
+  jobTypes: z.array(z.string()).optional(),
+  countries: z.array(z.string()).optional(),
+  skills: z.array(z.string()).optional(),
   notes: z.string().optional(),
   resumeId: z.string().optional(),
   resumeName: z.string().optional(),
   modelLabel: z.string().optional(),
   mode: z.enum(["job", "dsa"]).optional(),
+  // DSA-mode fields.
+  goal: z.string().optional(),
+  targetCompany: z.string().optional(),
+  weeks: z.number().int().min(1).max(52).optional(),
+  hoursPerWeek: z.number().int().min(1).max(60).optional(),
+  difficultyPreference: z.array(z.string()).optional(),
+  focusTags: z.array(z.string()).optional(),
   model: z
     .object({
       providerID: z.string(),
@@ -33,12 +52,24 @@ const startResearchSchema = z.object({
     .optional(),
 });
 
-type ResearchPromptInput = Omit<ResearchPreferences, "resumeContent"> & {
+type ResearchPromptInput = Omit<
+  ResearchPreferences,
+  "resumeContent" | "jobTypes" | "countries" | "skills"
+> & {
+  jobTypes?: string[];
+  countries?: string[];
+  skills?: string[];
   resumeId?: string;
   resumeName?: string;
   model?: ModelRef;
   modelLabel?: string;
   mode?: "job" | "dsa";
+  goal?: string;
+  targetCompany?: string;
+  weeks?: number;
+  hoursPerWeek?: number;
+  difficultyPreference?: string[];
+  focusTags?: string[];
 };
 
 function sleep(ms: number): Promise<void> {
@@ -99,12 +130,18 @@ async function sendResearchPromptWithRetry(
   sessionId: string,
   prompt: string,
   model: ModelRef | undefined,
+  systemPrompt?: string,
 ): Promise<unknown> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= PROMPT_SEND_MAX_ATTEMPTS; attempt++) {
     const t0 = Date.now();
     try {
-      const res = await sendResearchPrompt(sessionId, prompt, model);
+      const res = await sendResearchPrompt(
+        sessionId,
+        prompt,
+        model,
+        systemPrompt,
+      );
       return res;
     } catch (error) {
       lastError = error;
@@ -135,6 +172,27 @@ export async function startResearch(preferences: ResearchPromptInput) {
     );
   }
   const parsedPreferences = parsed.data;
+  const mode: "job" | "dsa" = parsedPreferences.mode ?? "job";
+
+  // Per-mode required fields (schema-level optionality lets DSA mode skip
+  // the job fields entirely).
+  if (mode === "job") {
+    if (!parsedPreferences.jobTypes?.length) {
+      throw new Error(
+        "Invalid research input: At least one job type is required",
+      );
+    }
+    if (!parsedPreferences.countries?.length) {
+      throw new Error(
+        "Invalid research input: At least one country is required",
+      );
+    }
+    if (!parsedPreferences.skills?.length) {
+      throw new Error("Invalid research input: At least one skill is required");
+    }
+  } else if (!parsedPreferences.goal?.trim()) {
+    throw new Error("Invalid research input: A DSA goal is required");
+  }
 
   // Derive the acting user from the Better Auth session — never trust a
   // client-supplied id (this previously fell back to the dev user "maxum").
@@ -168,7 +226,7 @@ export async function startResearch(preferences: ResearchPromptInput) {
   }
 
   let resumeContent: string | undefined;
-  if (parsedPreferences.resumeId) {
+  if (mode === "job" && parsedPreferences.resumeId) {
     try {
       // Scoped to the session user — a resume id belong to another user
       // must resolve exactly like an unknown id, otherwise a crafted
@@ -202,7 +260,94 @@ export async function startResearch(preferences: ResearchPromptInput) {
     );
   }
 
-  const prompt = buildResearchPrompt({ ...parsedPreferences, resumeContent });
+  let prompt: string;
+  let sessionTitle: string;
+  let storedPreferences: Record<string, unknown>;
+  let systemPrompt: string | undefined;
+
+  if (mode === "dsa") {
+    const dsaInput = {
+      goal: parsedPreferences.goal?.trim() ?? "",
+      targetCompany: parsedPreferences.targetCompany?.trim() || undefined,
+      weeks: parsedPreferences.weeks ?? 4,
+      hoursPerWeek: parsedPreferences.hoursPerWeek ?? 8,
+      focusTags: parsedPreferences.focusTags ?? [],
+      difficultyPreference: parsedPreferences.difficultyPreference ?? [],
+    };
+    let ctx = await buildDsaResearchContext(user, dsaInput);
+    if (ctx.candidateCount === 0) {
+      // First run (or never synced): populate the catalog once, bounded,
+      // then rebuild the pool so the agent has something to pick from.
+      try {
+        const account = await db.leetCodeAccount.findUnique({
+          where: { userId: user },
+        });
+        await ensureCatalog(account ? accountCookies(account) : undefined);
+        ctx = await buildDsaResearchContext(user, dsaInput);
+      } catch (error) {
+        console.error("[research] stage=dsa-catalog-seed error=", error);
+      }
+    }
+    prompt = buildDsaResearchPrompt({
+      goal: dsaInput.goal,
+      targetCompany: dsaInput.targetCompany ?? null,
+      weeks: dsaInput.weeks,
+      hoursPerWeek: dsaInput.hoursPerWeek,
+      difficultyPreference: dsaInput.difficultyPreference,
+      focusTags: dsaInput.focusTags,
+      notes: parsedPreferences.notes,
+      profileSummary: ctx.profileSummary,
+      candidatePool: ctx.candidatePool,
+      candidateCount: ctx.candidateCount,
+      dueReviews: ctx.dueReviews,
+      dueReviewCount: ctx.dueReviewCount,
+      countRange: ctx.countRange,
+    });
+    systemPrompt = DSA_SYSTEM_PROMPT;
+    sessionTitle = buildDsaSessionTitle(dsaInput);
+    storedPreferences = {
+      goal: dsaInput.goal,
+      ...(dsaInput.targetCompany
+        ? { targetCompany: dsaInput.targetCompany }
+        : {}),
+      weeks: dsaInput.weeks,
+      hoursPerWeek: dsaInput.hoursPerWeek,
+      ...(dsaInput.difficultyPreference.length > 0
+        ? { difficultyPreference: dsaInput.difficultyPreference }
+        : {}),
+      focusTags: dsaInput.focusTags,
+      ...(parsedPreferences.notes ? { notes: parsedPreferences.notes } : {}),
+      ...(parsedPreferences.model ? { model: parsedPreferences.model } : {}),
+      ...(parsedPreferences.modelLabel
+        ? { modelLabel: parsedPreferences.modelLabel }
+        : {}),
+    };
+  } else {
+    prompt = buildResearchPrompt({
+      jobTypes: parsedPreferences.jobTypes ?? [],
+      countries: parsedPreferences.countries ?? [],
+      skills: parsedPreferences.skills ?? [],
+      notes: parsedPreferences.notes,
+      resumeContent,
+    });
+    sessionTitle = buildSessionTitle(parsedPreferences);
+    storedPreferences = {
+      jobTypes: parsedPreferences.jobTypes ?? [],
+      countries: parsedPreferences.countries ?? [],
+      skills: parsedPreferences.skills ?? [],
+      ...(parsedPreferences.notes ? { notes: parsedPreferences.notes } : {}),
+      ...(parsedPreferences.model ? { model: parsedPreferences.model } : {}),
+      ...(parsedPreferences.modelLabel
+        ? { modelLabel: parsedPreferences.modelLabel }
+        : {}),
+      ...(parsedPreferences.resumeId
+        ? { resumeId: parsedPreferences.resumeId }
+        : {}),
+      ...(parsedPreferences.resumeName
+        ? { resumeName: parsedPreferences.resumeName }
+        : {}),
+    };
+  }
 
   let session: { id: string };
   try {
@@ -214,28 +359,9 @@ export async function startResearch(preferences: ResearchPromptInput) {
             query: prompt,
             status: "running",
             openCodeSessionId: openCodeSession.id,
-            mode: parsedPreferences.mode ?? "job",
-            title: buildSessionTitle(parsedPreferences),
-            preferences: {
-              jobTypes: parsedPreferences.jobTypes,
-              countries: parsedPreferences.countries,
-              skills: parsedPreferences.skills,
-              ...(parsedPreferences.notes
-                ? { notes: parsedPreferences.notes }
-                : {}),
-              ...(parsedPreferences.model
-                ? { model: parsedPreferences.model }
-                : {}),
-              ...(parsedPreferences.modelLabel
-                ? { modelLabel: parsedPreferences.modelLabel }
-                : {}),
-              ...(parsedPreferences.resumeId
-                ? { resumeId: parsedPreferences.resumeId }
-                : {}),
-              ...(parsedPreferences.resumeName
-                ? { resumeName: parsedPreferences.resumeName }
-                : {}),
-            },
+            mode,
+            title: sessionTitle,
+            preferences: storedPreferences as unknown as Prisma.InputJsonValue,
           },
         }),
       getDbReadTimeoutMs(),
@@ -253,7 +379,7 @@ export async function startResearch(preferences: ResearchPromptInput) {
     try {
       const hub = await import("@/lib/research/event-hub");
       await hub.ensureStarted();
-      await hub.register(session.id, openCodeSession.id, user);
+      await hub.register(session.id, openCodeSession.id, user, mode);
     } catch (error) {
       console.error("[research] hub register failed", error);
     }
@@ -263,6 +389,7 @@ export async function startResearch(preferences: ResearchPromptInput) {
     openCodeSession.id,
     prompt,
     parsedPreferences.model,
+    systemPrompt,
   ).catch(async (error) => {
     console.error("Error sending research prompt:", error);
     await db.searchSession
