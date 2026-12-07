@@ -10,6 +10,7 @@ const links = [
   { href: "/listings", label: "Listings" },
   { href: "/research/job", label: "Job research" },
   { href: "/research/dsa", label: "DSA research" },
+  { href: "/dsa", label: "DSA practice" },
 ];
 
 export function TopNav() {
