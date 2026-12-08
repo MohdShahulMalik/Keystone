@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DSA practice — Minimal Dashboard</title>
+<style>
+  :root{
+    --bg:#fafafa; --surface:#ffffff; --border:#e5e7eb; --text:#111827;
+    --muted:#6b7280; --accent:#2563eb; --accent-soft:#eff6ff;
+    --green:#16a34a; --amber:#d97706; --red:#dc2626;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg);color:var(--text);line-height:1.5}
+  .wrap{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:28px}
+  h1{font-size:22px;font-weight:600;flex:1;min-width:0}
+  .btn-primary{background:var(--accent);color:#fff;border:0;border-radius:8px;
+    padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer}
+  .btn-primary:active{transform:translateY(1px)}
+  .btn-ghost{background:var(--surface);border:1px solid var(--border);border-radius:8px;
+    padding:7px 12px;font-size:13px;font-weight:500;color:var(--text);cursor:pointer}
+  .btn-ghost:hover{border-color:#c7cbd1}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px}
+  section{margin-bottom:24px}
+  h2{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--muted);margin-bottom:12px}
+  /* account */
+  .acct{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .acct .user{font-weight:600;font-size:15px}
+  .badge{font-size:11px;font-weight:600;padding:3px 8px;border-radius:99px}
+  .badge.premium{background:#fef3c7;color:#92400e}
+  .badge.synced{background:#dcfce7;color:#166534}
+  .acct .actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px}
+  .stat .v{font-size:24px;font-weight:700}
+  .stat .l{font-size:12px;color:var(--muted);margin-top:2px}
+  .stat .sub{font-size:11px;color:var(--muted);margin-top:6px}
+  /* mastery */
+  .mastery li{list-style:none;display:grid;grid-template-columns:150px 1fr 110px;
+    align-items:center;gap:12px;padding:8px 0;font-size:14px}
+  .bar{height:8px;background:#eef0f2;border-radius:99px;overflow:hidden}
+  .bar span{display:block;height:100%;background:var(--accent);border-radius:99px}
+  .mastery .num{font-size:12px;color:var(--muted);text-align:right}
+  /* reviews */
+  .review{border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--surface);margin-bottom:12px}
+  .review .top{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
+  .review .title{font-weight:600;font-size:15px}
+  .review .num{color:var(--muted);font-size:13px}
+  .diff{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px}
+  .diff.easy{background:#dcfce7;color:#166534}
+  .diff.medium{background:#fef3c7;color:#92400e}
+  .diff.hard{background:#fee2e2;color:#991b1b}
+  .due{font-size:12px;color:var(--muted);margin-left:auto}
+  .due.overdue{color:var(--red);font-weight:600}
+  .rate{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .rate .btn-ghost.sel{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+  /* waiting */
+  .wait{border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--surface);
+    margin-bottom:12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .wait .info{flex:1;min-width:200px}
+  .wait .reason{font-size:13px;color:var(--muted);margin-top:4px}
+  /* plans */
+  .plans a{display:flex;flex-wrap:wrap;gap:8px;align-items:center;text-decoration:none;color:var(--text);
+    border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--surface);margin-bottom:10px}
+  .plans a:hover{border-color:var(--accent)}
+  .plans .g{font-weight:600;font-size:14px;flex:1;min-width:0}
+  .plans .m{font-size:12px;color:var(--muted)}
+  @media (max-width:560px){
+    .mastery li{grid-template-columns:1fr;gap:4px}
+    .mastery .num{text-align:left}
+    .acct .actions{margin-left:0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>DSA practice</h1>
+    <button class="btn-primary" type="button">Plan problems with AI</button>
+  </header>
+
+  <section aria-label="LeetCode account">
+    <div class="card acct">
+      <span class="user">lee215</span>
+      <span class="badge premium">Premium</span>
+      <span class="badge synced">Synced</span>
+      <span class="actions">
+        <button class="btn-ghost" type="button">Sync now</button>
+        <button class="btn-ghost" type="button">Disconnect</button>
+      </span>
+    </div>
+  </section>
+
+  <section aria-label="Stats">
+    <div class="stats">
+      <div class="stat"><div class="v">716</div><div class="l">Solved</div>
+        <div class="sub">Easy 412 · Medium 260 · Hard 44</div></div>
+      <div class="stat"><div class="v">12</div><div class="l">Due for review</div></div>
+      <div class="stat"><div class="v">7</div><div class="l">Day streak</div></div>
+    </div>
+  </section>
+
+  <section aria-label="Due for review">
+    <h2>Due for review</h2>
+    <article class="review">
+      <div class="top">
+        <span class="num">322.</span><span class="title">Coin Change</span>
+        <span class="diff medium">Medium</span><span class="due">Due today</span>
+      </div>
+      <div class="rate">
+        <button class="btn-ghost" type="button">Again</button>
+        <button class="btn-ghost" type="button">Hard</button>
+        <button class="btn-ghost" type="button">Good</button>
+        <button class="btn-ghost" type="button">Easy</button>
+        <button class="btn-ghost" type="button">Snooze 3d</button>
+      </div>
+    </article>
+    <article class="review">
+      <div class="top">
+        <span class="num">146.</span><span class="title">LRU Cache</span>
+        <span class="diff hard">Hard</span><span class="due overdue">Overdue by 3 days</span>
+      </div>
+      <div class="rate">
+        <button class="btn-ghost" type="button">Again</button>
+        <button class="btn-ghost" type="button">Hard</button>
+        <button class="btn-ghost" type="button">Good</button>
+        <button class="btn-ghost" type="button">Easy</button>
+        <button class="btn-ghost" type="button">Snooze 3d</button>
+      </div>
+    </article>
+    <article class="review">
+      <div class="top">
+        <span class="num">1.</span><span class="title">Two Sum</span>
+        <span class="diff easy">Easy</span><span class="due">Due today</span>
+      </div>
+      <div class="rate">
+        <button class="btn-ghost" type="button">Again</button>
+        <button class="btn-ghost" type="button">Hard</button>
+        <button class="btn-ghost" type="button">Good</button>
+        <button class="btn-ghost" type="button">Easy</button>
+        <button class="btn-ghost" type="button">Snooze 3d</button>
+      </div>
+    </article>
+  </section>
+
+  <section aria-label="Waiting from your plans">
+    <h2>Waiting from your plans</h2>
+    <article class="wait">
+      <div class="info"><strong>House Robber</strong>
+        <p class="reason">DP is your weakest topic at 96 of 687 solved</p></div>
+      <button class="btn-ghost" type="button">Add to practice</button>
+    </article>
+    <article class="wait">
+      <div class="info"><strong>Number of Islands</strong>
+        <p class="reason">Amazon asks this pattern often</p></div>
+      <button class="btn-ghost" type="button">Add to practice</button>
+    </article>
+    <article class="wait">
+      <div class="info"><strong>Trapping Rain Water</strong>
+        <p class="reason">Next step after Coin Change in your DP plan</p></div>
+      <button class="btn-ghost" type="button">Add to practice</button>
+    </article>
+  </section>
+
+  <section aria-label="Topic mastery">
+    <h2>Topic mastery</h2>
+    <div class="card">
+      <ul class="mastery">
+        <li><span>Arrays</span><span class="bar"><span style="width:18%"></span></span><span class="num">412 / 2280</span></li>
+        <li><span>Dynamic Programming</span><span class="bar"><span style="width:14%"></span></span><span class="num">96 / 687</span></li>
+        <li><span>Trees</span><span class="bar"><span style="width:26%"></span></span><span class="num">210 / 812</span></li>
+        <li><span>Graphs</span><span class="bar"><span style="width:17%"></span></span><span class="num">88 / 512</span></li>
+        <li><span>Strings</span><span class="bar"><span style="width:33%"></span></span><span class="num">301 / 900</span></li>
+        <li><span>Hash Table</span><span class="bar"><span style="width:28%"></span></span><span class="num">233 / 846</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-label="Recent plans" class="plans">
+    <h2>Recent plans</h2>
+    <a href="#"><span class="g">Get good at DP for Amazon</span><span class="m">25 problems · Dec 7</span></a>
+    <a href="#"><span class="g">Arrays sprint</span><span class="m">10 problems · Nov 28</span></a>
+  </section>
+</div>
+<script>
+  document.querySelectorAll('.rate').forEach(function(row){
+    row.addEventListener('click', function(e){
+      var b = e.target.closest('button'); if(!b) return;
+      row.querySelectorAll('button').forEach(function(x){x.classList.remove('sel')});
+      b.classList.add('sel');
+    });
+  });
+</script>
+</body>
+</html>

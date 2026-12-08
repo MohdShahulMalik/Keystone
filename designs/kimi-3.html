@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DSA practice — The Daily Grind</title>
+<style>
+  :root{
+    --paper:#f7f4ec; --ink:#1a1a1a; --muted:#5c574d; --rule:#1a1a1a;
+    --thin:#c9c3b4; --accent:#8a1f1f;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Georgia,"Times New Roman",serif;background:var(--paper);
+    color:var(--ink);line-height:1.55}
+  .wrap{max-width:900px;margin:0 auto;padding:24px 20px 80px}
+  .masthead{text-align:center;border-bottom:3px double var(--rule);padding-bottom:16px;margin-bottom:8px}
+  .masthead .kicker{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:var(--muted)}
+  h1{font-size:clamp(34px,7vw,56px);font-weight:900;letter-spacing:-.01em;margin:6px 0 10px}
+  .btn-primary{font-family:inherit;background:var(--ink);color:var(--paper);border:0;
+    padding:10px 22px;font-size:14px;font-weight:700;cursor:pointer;letter-spacing:.02em}
+  .btn-primary:active{transform:translateY(1px)}
+  .btn-ghost{font-family:inherit;background:transparent;border:1px solid var(--ink);
+    padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;color:var(--ink)}
+  .btn-ghost:hover{background:var(--ink);color:var(--paper)}
+  .dateline{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;
+    font-size:12px;color:var(--muted);border-bottom:1px solid var(--thin);
+    padding:8px 0 10px;margin-bottom:20px;font-style:italic}
+  section{margin-bottom:28px}
+  h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.18em;
+    border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:14px}
+  h2 .no{color:var(--accent)}
+  /* account */
+  .acct{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;font-size:15px}
+  .acct .user{font-weight:900;font-size:20px}
+  .acct .tag{font-variant:small-caps;letter-spacing:.08em;color:var(--muted);font-size:13px}
+  .acct .status{font-style:italic;color:var(--muted);font-size:13px}
+  .acct .actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));
+    border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+  .stat{padding:14px 12px;text-align:center;border-right:1px solid var(--thin)}
+  .stat:last-child{border-right:0}
+  .stat .v{font-size:30px;font-weight:900;line-height:1.1}
+  .stat .l{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-top:4px}
+  .stat .sub{font-size:11px;color:var(--muted);font-style:italic;margin-top:4px}
+  /* reviews as broadsheet items */
+  .review{border-bottom:1px solid var(--thin);padding:14px 0}
+  .review .headline{font-size:19px;font-weight:700}
+  .review .headline .num{color:var(--muted);font-weight:400}
+  .review .byline{font-size:12px;color:var(--muted);font-style:italic;margin-top:2px}
+  .review .byline .overdue{color:var(--accent);font-weight:700;font-style:normal}
+  .rate{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .rate .btn-ghost.sel{background:var(--ink);color:var(--paper)}
+  /* waiting */
+  .wait{display:grid;grid-template-columns:1fr;gap:0}
+  @media (min-width:700px){.wait{grid-template-columns:repeat(3,1fr)}}
+  .wait article{border:1px solid var(--thin);padding:16px;background:transparent}
+  .wait h3{font-size:17px;font-weight:900}
+  .wait .reason{font-size:13px;color:var(--muted);font-style:italic;margin:8px 0 12px}
+  /* mastery */
+  .mastery li{list-style:none;display:grid;grid-template-columns:170px 1fr 100px;
+    gap:12px;align-items:center;padding:7px 0;border-bottom:1px dotted var(--thin);font-size:14px}
+  .bar{height:10px;border:1px solid var(--ink);padding:1px}
+  .bar span{display:block;height:100%;background:var(--ink)}
+  .mastery .num{font-size:12px;color:var(--muted);text-align:right;font-style:italic}
+  /* plans */
+  .plans a{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;text-decoration:none;
+    color:var(--ink);padding:12px 0;border-bottom:1px solid var(--thin)}
+  .plans a:hover .g{text-decoration:underline}
+  .plans .g{font-weight:900;font-size:17px;flex:1;min-width:0}
+  .plans .m{font-size:12px;color:var(--muted);font-style:italic}
+  .plans .g::after{content:" →";color:var(--accent)}
+  @media (max-width:560px){
+    .mastery li{grid-template-columns:1fr;gap:4px}
+    .mastery .num{text-align:left}
+    .acct .actions{margin-left:0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="masthead">
+    <div class="kicker">Keystone · Practice Edition</div>
+    <h1>DSA Practice</h1>
+    <button class="btn-primary" type="button">Plan problems with AI</button>
+  </div>
+  <div class="dateline">
+    <span>Vol. 716 — Solved and counting</span>
+    <span>Seven-day streak, unbroken</span>
+  </div>
+
+  <section aria-label="LeetCode account">
+    <h2>The Correspondent</h2>
+    <div class="acct">
+      <span class="user">lee215</span>
+      <span class="tag">Premium</span>
+      <span class="status">— status: synced</span>
+      <span class="actions">
+        <button class="btn-ghost" type="button">Sync now</button>
+        <button class="btn-ghost" type="button">Disconnect</button>
+      </span>
+    </div>
+  </section>
+
+  <section aria-label="Stats">
+    <h2>By the Numbers</h2>
+    <div class="stats">
+      <div class="stat"><div class="v">716</div><div class="l">Solved</div>
+        <div class="sub">E 412 · M 260 · H 44</div></div>
+      <div class="stat"><div class="v">12</div><div class="l">Due for review</div></div>
+      <div class="stat"><div class="v">7</div><div class="l">Day streak</div></div>
+    </div>
+  </section>
+
+  <section aria-label="Due for review">
+    <h2>Today's Docket <span class="no">— three problems await judgement</span></h2>
+    <article class="review">
+      <div class="headline"><span class="num">№ 322.</span> Coin Change</div>
+      <div class="byline">Medium · due today</div>
+      <div class="rate">
+        <button class="btn-ghost" type="button">Again</button>
+        <button class="btn-ghost" type="button">Hard</button>
+        <button class="btn-ghost" type="button">Good</button>
+        <button class="btn-ghost" type="button">Easy</button>
+        <button class="btn-ghost" type="button">Snooze 3d</button>
+      </div>
+    </article>
+    <article class="review">
+      <div class="headline"><span class="num">№ 146.</span> LRU Cache</div>
+      <div class="byline">Hard · <span class="overdue">overdue by 3 days</span></div>
+      <div class="rate">
+        <button class="btn-ghost" type="button">Again</button>
+        <button class="btn-ghost" type="button">Hard</button>
+        <button class="btn-ghost" type="button">Good</button>
+        <button class="btn-ghost" type="button">Easy</button>
+        <button class="btn-ghost" type="button">Snooze 3d</button>
+      </div>
+    </article>
+    <article class="review">
+      <div class="headline"><span class="num">№ 1.</span> Two Sum</div>
+      <div class="byline">Easy · due today</div>
+      <div class="rate">
+        <button class="btn-ghost" type="button">Again</button>
+        <button class="btn-ghost" type="button">Hard</button>
+        <button class="btn-ghost" type="button">Good</button>
+        <button class="btn-ghost" type="button">Easy</button>
+        <button class="btn-ghost" type="button">Snooze 3d</button>
+      </div>
+    </article>
+  </section>
+
+  <section aria-label="Waiting from your plans">
+    <h2>From the Assignment Desk</h2>
+    <div class="wait">
+      <article>
+        <h3>House Robber</h3>
+        <p class="reason">DP is your weakest topic at 96 of 687 solved.</p>
+        <button class="btn-ghost" type="button">Add to practice</button>
+      </article>
+      <article>
+        <h3>Number of Islands</h3>
+        <p class="reason">Amazon asks this pattern often.</p>
+        <button class="btn-ghost" type="button">Add to practice</button>
+      </article>
+      <article>
+        <h3>Trapping Rain Water</h3>
+        <p class="reason">Next step after Coin Change in your DP plan.</p>
+        <button class="btn-ghost" type="button">Add to practice</button>
+      </article>
+    </div>
+  </section>
+
+  <section aria-label="Topic mastery">
+    <h2>The Mastery Ledger</h2>
+    <ul class="mastery">
+      <li><span>Arrays</span><span class="bar"><span style="width:18%"></span></span><span class="num">412 of 2280</span></li>
+      <li><span>Dynamic Programming</span><span class="bar"><span style="width:14%"></span></span><span class="num">96 of 687</span></li>
+      <li><span>Trees</span><span class="bar"><span style="width:26%"></span></span><span class="num">210 of 812</span></li>
+      <li><span>Graphs</span><span class="bar"><span style="width:17%"></span></span><span class="num">88 of 512</span></li>
+      <li><span>Strings</span><span class="bar"><span style="width:33%"></span></span><span class="num">301 of 900</span></li>
+      <li><span>Hash Table</span><span class="bar"><span style="width:28%"></span></span><span class="num">233 of 846</span></li>
+    </ul>
+  </section>
+
+  <section aria-label="Recent plans" class="plans">
+    <h2>Recent Dispatches</h2>
+    <a href="#"><span class="g">Get good at DP for Amazon</span><span class="m">25 problems · Dec 7</span></a>
+    <a href="#"><span class="g">Arrays sprint</span><span class="m">10 problems · Nov 28</span></a>
+  </section>
+</div>
+<script>
+  document.querySelectorAll('.rate').forEach(function(row){
+    row.addEventListener('click', function(e){
+      var b = e.target.closest('button'); if(!b) return;
+      row.querySelectorAll('button').forEach(function(x){x.classList.remove('sel')});
+      b.classList.add('sel');
+    });
+  });
+</script>
+</body>
+</html>
