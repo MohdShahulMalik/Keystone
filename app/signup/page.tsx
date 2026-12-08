@@ -28,7 +28,7 @@ export default function SignupPage() {
     try {
       const { error } = await authClient.signIn.social({
         provider: "google",
-        callbackURL: "/dashboard",
+        callbackURL: "/job",
       });
 
       if (error) {
@@ -81,7 +81,7 @@ export default function SignupPage() {
         name,
         email,
         password,
-        callbackURL: "/dashboard",
+        callbackURL: "/job",
       });
 
       if (error) {
@@ -89,7 +89,7 @@ export default function SignupPage() {
         return;
       }
       if (data) {
-        router.push("/dashboard");
+        router.push("/job");
         router.refresh();
       }
     } catch {

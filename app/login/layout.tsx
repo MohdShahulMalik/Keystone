@@ -9,7 +9,7 @@ export default async function LoginPageLayout({
   children: ReactNode;
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
-  if (session) redirect("/dashboard");
+  if (session) redirect("/job");
 
   // Hide the Google button when OAuth credentials are not configured —
   // leaving it visible turns a click into an opaque server error.

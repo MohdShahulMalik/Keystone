@@ -9,7 +9,7 @@ export default async function SignupPageLayout({
   children: ReactNode;
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
-  if (session) redirect("/dashboard");
+  if (session) redirect("/job");
 
   // Keep in sync with app/login/layout.tsx — the Google button must vanish
   // when OAuth credentials are not configured.
