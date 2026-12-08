@@ -10,7 +10,7 @@ export default async function DsaPage() {
   const data = await getDsaDashboard(userId);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-12 sm:px-6">
+    <div className="mx-auto w-full max-w-6xl px-4 pt-6 pb-12 sm:px-6">
       <DsaClient data={data} />
     </div>
   );
