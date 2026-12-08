@@ -9,6 +9,8 @@ export const metadata = {
     "Keystone is an AI-powered career companion: track job applications, auto-discover relevant jobs with AI agents, and prep for interviews.",
 };
 
+const BASE_URL = "keystone.local";
+
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-acc-cyan focus-visible:outline-offset-2";
 
@@ -178,7 +180,7 @@ export default function Home() {
             </span>
           </a>
 
-          <div className="hidden items-center gap-8 md:flex">
+          <div className="ml-auto hidden items-center gap-8 md:flex">
             <a
               href="#live-response"
               className={`text-sm text-body transition-colors hover:text-ice ${FOCUS}`}
@@ -204,32 +206,12 @@ export default function Home() {
               Why Keystone
             </a>
           </div>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Link
-              href="/login"
-              className={`hidden rounded-lg px-3 py-2 text-sm text-body transition-colors hover:bg-acc-cyan/10 hover:text-ice sm:block ${FOCUS}`}
-            >
-              Log In
-            </Link>
-            <PrimaryLink
-              href="/signup"
-              className="rounded-lg px-4 py-2 text-sm font-semibold"
-            >
-              Get started
-            </PrimaryLink>
-          </div>
         </nav>
       </header>
 
       <main id="top">
         {/* ============ HERO ============ */}
         <section className="relative overflow-hidden">
-          <div
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(55%_45%_at_50%_0%,rgba(0,184,214,0.1)_0%,transparent_70%)]"
-            aria-hidden="true"
-          />
-
           <div className="relative mx-auto max-w-6xl px-8 pb-24 pt-16 sm:px-10 sm:pb-32 sm:pt-24 xl:px-6">
             <div className="mx-auto max-w-5xl text-center">
               <h1 className="text-balance text-3xl font-normal leading-tight tracking-tight text-ice sm:text-4xl xl:whitespace-nowrap xl:text-[2.75rem]">
@@ -272,11 +254,11 @@ export default function Home() {
                       2.
                     </span>
                     <span>
-                      Start research with your{" "}
+                      Pick{" "}
                       <strong className="font-semibold text-ice">
                         roles, countries and skills
                       </strong>
-                      , agents verify and dedupe every listing.
+                      . Agents verify and dedupe listings.
                     </span>
                   </li>
                   <li className="flex gap-3">
@@ -292,6 +274,21 @@ export default function Home() {
                         apply and track
                       </strong>{" "}
                       them from Open to Offer.
+                    </span>
+                  </li>
+                  <li className="flex gap-3">
+                    <span
+                      className="font-mono text-[13px] font-bold text-acc-cyan"
+                      aria-hidden="true"
+                    >
+                      4.
+                    </span>
+                    <span>
+                      <strong className="font-semibold text-ice">
+                        Prep DSA
+                      </strong>{" "}
+                      for a target company from your LeetCode solved list, with
+                      spaced reviews.
                     </span>
                   </li>
                 </ol>
@@ -395,7 +392,7 @@ export default function Home() {
           aria-label="AI research response preview"
         >
           <div className="mx-auto -mt-20 max-w-5xl overflow-hidden rounded-[20px] border border-edge bg-card sm:-mt-28">
-            <WindowChrome address="keystone.local/research · session 042" />
+            <WindowChrome address={`${BASE_URL}/research/job`} />
 
             <section
               className="p-6 sm:p-8"
@@ -659,38 +656,32 @@ export default function Home() {
             </Card>
 
             <Card className="p-6 sm:p-7">
-              <div className="flex items-start justify-between gap-3">
-                <svg
-                  className="h-6 w-6 max-w-full text-acc-cyan"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M3.5 5.5 5 7l3-3" />
-                  <path d="M11 6h9.5" strokeLinecap="round" />
-                  <path d="M3.5 12.5 5 14l3-3" />
-                  <path d="M11 13h9.5" strokeLinecap="round" />
-                  <path d="M3.5 19.5 5 21l3-3" />
-                  <path d="M11 20h9.5" strokeLinecap="round" />
-                </svg>
-                <PillSpan tone="accent-strong">Coming soon</PillSpan>
-              </div>
+              <svg
+                className="h-6 w-6 max-w-full text-acc-cyan"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3.5 5.5 5 7l3-3" />
+                <path d="M11 6h9.5" strokeLinecap="round" />
+                <path d="M3.5 12.5 5 14l3-3" />
+                <path d="M11 13h9.5" strokeLinecap="round" />
+                <path d="M3.5 19.5 5 21l3-3" />
+                <path d="M11 20h9.5" strokeLinecap="round" />
+              </svg>
               <h3 className="mt-5 text-lg font-semibold text-ice">DSA Prep</h3>
               <p className="mt-3 text-sm leading-relaxed text-body">
-                Share your{" "}
+                Pick a{" "}
+                <span className="font-medium text-ice">target company</span> and
+                weekly hours. Plans use your LeetCode solved list and rank{" "}
                 <span className="font-medium text-ice">
-                  skills and target company + role
-                </span>
-                : AI finds the{" "}
-                <span className="font-medium text-ice">
-                  DSA problems those companies actually ask
-                </span>
-                . Track every solution by topic and difficulty, and revisit on a
-                spaced schedule.
+                  problems that company asks
+                </span>{" "}
+                first.
               </p>
             </Card>
           </div>
@@ -702,14 +693,15 @@ export default function Home() {
           className="mx-auto max-w-6xl scroll-mt-20 px-8 py-20 sm:px-10 sm:py-24 xl:px-6"
         >
           <h2 className="max-w-2xl text-3xl font-bold tracking-tight text-ice sm:text-4xl">
-            Three steps from resume to offer.
+            Four steps from resume to offer.
           </h2>
           <p className="mt-5 max-w-2xl text-sm leading-relaxed text-body sm:text-base">
             Your resume is the{" "}
             <span className="font-semibold text-ice">
               single source of truth
             </span>{" "}
-            for the whole hunt. From{" "}
+            for the job hunt. Your LeetCode history does the same for DSA prep.
+            From{" "}
             <span className="text-ice">
               skill extraction, match scoring, deduped discovery
             </span>{" "}
@@ -754,7 +746,7 @@ export default function Home() {
                   </p>
                 </div>
                 <Card className="min-w-0 overflow-hidden lg:ml-2">
-                  <WindowChrome address="keystone.local/research · new" />
+                  <WindowChrome address={`${BASE_URL}/research/job`} />
                   <div className="p-5 sm:p-6">
                     <section
                       className="space-y-4"
@@ -859,7 +851,7 @@ export default function Home() {
                   </p>
                 </div>
                 <Card className="min-w-0 overflow-hidden lg:ml-2">
-                  <WindowChrome address="keystone.local/research · running" />
+                  <WindowChrome address={`${BASE_URL}/research/job`} />
                   <div className="p-6">
                     <div className="flex items-center justify-between gap-4">
                       <EyebrowText className="text-body/70">
@@ -958,7 +950,7 @@ export default function Home() {
                   </p>
                 </div>
                 <Card className="min-w-0 overflow-hidden lg:ml-2">
-                  <WindowChrome address="keystone.local/dashboard" />
+                  <WindowChrome address={`${BASE_URL}/job`} />
                   <div className="p-6 sm:p-7">
                     <div className="flex items-center justify-between gap-4">
                       <SectionLabelText>Conversion</SectionLabelText>
@@ -1055,59 +1047,139 @@ export default function Home() {
                   </div>
                 </Card>
               </li>
+
+              <li className="relative grid min-w-0 items-start gap-8 lg:grid-cols-2 lg:gap-12">
+                <div className="relative lg:pl-14">
+                  <span
+                    className="absolute left-0 top-0 hidden h-9 w-9 rotate-45 items-center justify-center rounded-[10px] border border-acc-cyan/50 bg-ink shadow-none lg:flex"
+                    aria-hidden="true"
+                  >
+                    <span className="-rotate-45 font-mono text-[11px] font-bold text-acc-cyan">
+                      04
+                    </span>
+                  </span>
+                  <h3 className="text-xl font-semibold text-ice">
+                    Prep DSA for a company
+                  </h3>
+                  <p className="mt-3 text-sm leading-relaxed text-body">
+                    Pick a target company, weeks, and hours per week. Unsolved
+                    problems rank by company focus first, then weak topics. The
+                    agent picks only from that list.
+                  </p>
+                  <p className="mt-4 text-sm leading-relaxed text-body">
+                    Plans build around your solved history. Rate a review{" "}
+                    <span className="font-semibold text-ice">
+                      Again, Hard, Good or Easy
+                    </span>{" "}
+                    and Keystone reschedules it, from 10 minutes to 90 days.
+                  </p>
+                </div>
+                <Card className="min-w-0 overflow-hidden lg:ml-2">
+                  <WindowChrome address={`${BASE_URL}/dsa`} />
+                  <div className="space-y-4 p-5 sm:p-6">
+                    <section aria-label="Due reviews preview">
+                      <div className="flex items-center justify-between gap-4">
+                        <SectionLabelText>Due for review</SectionLabelText>
+                        <span className="font-mono text-sm font-bold text-acc-cyan">
+                          2
+                        </span>
+                      </div>
+                      <div className="mt-3 rounded-xl border border-edge bg-ink/60 p-4">
+                        <div className="flex flex-wrap items-start gap-2">
+                          <p className="min-w-0 flex-1 text-sm font-semibold text-ice">
+                            <span className="mr-2 text-body/60">146.</span>
+                            LRU Cache
+                          </p>
+                          <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-400">
+                            Medium
+                          </span>
+                          <span className="text-xs text-body/50">
+                            due today
+                          </span>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {["Again", "Hard", "Good", "Easy"].map((rating) => (
+                            <span
+                              key={rating}
+                              className="rounded-lg border border-edge bg-[rgba(2,11,20,0.75)] px-3 py-1.5 text-xs font-medium text-body"
+                            >
+                              {rating}
+                            </span>
+                          ))}
+                          <span className="rounded-lg border border-edge bg-[rgba(2,11,20,0.75)] px-3 py-1.5 text-xs font-medium text-body">
+                            Snooze 3d
+                          </span>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section aria-label="Topic mastery preview">
+                      <SectionLabelText>Topic mastery</SectionLabelText>
+                      <ul className="mt-3 space-y-3">
+                        {[
+                          { name: "Arrays", solved: 57, total: 80 },
+                          {
+                            name: "Dynamic Programming",
+                            solved: 18,
+                            total: 42,
+                          },
+                          { name: "Graphs", solved: 12, total: 38 },
+                        ].map((topic) => {
+                          const pct = Math.round(
+                            (topic.solved / topic.total) * 100,
+                          );
+                          return (
+                            <li key={topic.name}>
+                              <div className="flex items-baseline gap-3 text-sm">
+                                <span className="min-w-0 flex-1 truncate text-ice">
+                                  {topic.name}
+                                </span>
+                                <span className="shrink-0 font-mono text-xs text-body/60">
+                                  {topic.solved}/{topic.total} ({pct}%)
+                                </span>
+                              </div>
+                              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-ink">
+                                <div
+                                  className="h-full rounded-full bg-acc-cyan"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  </div>
+                </Card>
+              </li>
             </ol>
-          </div>
-        </section>
-
-        {/* ============ FINAL CTA ============ */}
-        <section
-          id="get-started"
-          className="mx-auto max-w-6xl scroll-mt-20 px-8 pb-20 sm:px-10 sm:pb-28 xl:px-6"
-        >
-          <div className="relative overflow-hidden rounded-[20px] border border-edge bg-card px-8 py-14 text-center sm:px-10 sm:py-20">
-            <div
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(55%_45%_at_50%_0%,rgba(0,184,214,0.1)_0%,transparent_70%)]"
-              aria-hidden="true"
-            />
-
-            <div className="relative">
-              <h2 className="mx-auto max-w-2xl text-3xl font-bold tracking-tight text-ice sm:text-4xl">
-                Your pipeline deserves a keystone.
-              </h2>
-              <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-body sm:text-base">
-                Free to self-host. Bring your own Postgres, point it at
-                your boards, and let the agents run.
-              </p>
-
-              <div className="mt-9 flex justify-center">
-                <PrimaryLink
-                  href="/signup"
-                  className="rounded-xl px-7 py-3 text-sm font-semibold"
-                >
-                  Get started
-                </PrimaryLink>
-              </div>
-
-              <EyebrowText className="mt-6 text-body/70">
-                No credit card required
-              </EyebrowText>
-            </div>
           </div>
         </section>
       </main>
 
-      {/* ============ FOOTER ============ */}
-      <footer className="border-t border-edge">
-        <div className="mx-auto flex max-w-6xl flex-col items-center gap-3 px-8 py-8 text-center sm:px-10 md:flex-row md:justify-between md:gap-6 md:text-left xl:px-6">
-          <p className="text-sm font-semibold text-ice">
-            Keystone{" "}
-            <span className="font-normal text-body">
-              · Track. Discover. Ace.
-            </span>
+      {/* ============ FOOTER WITH CTA ============ */}
+      <footer
+        id="get-started"
+        className="relative scroll-mt-20 border-t border-edge"
+      >
+        <div className="mx-auto max-w-6xl px-8 py-16 sm:px-10 sm:py-20 xl:px-6">
+          <h2 className="max-w-3xl text-4xl font-bold leading-[1.08] tracking-tight text-ice sm:text-5xl">
+            Your pipeline deserves a keystone.
+          </h2>
+
+          <p className="mt-6 max-w-xl text-sm leading-relaxed text-body">
+            Close the tab after you start searching. Verified matches keep
+            saving to your board.
           </p>
-          <EyebrowText className="text-body/70">
-            Built for engineers hunting smarter
-          </EyebrowText>
+
+          <div className="mt-6">
+            <PrimaryLink
+              href="/signup"
+              className="rounded-xl px-7 py-3 text-sm font-semibold"
+            >
+              Get started
+            </PrimaryLink>
+          </div>
         </div>
       </footer>
     </div>
