@@ -88,6 +88,13 @@ export interface DsaDashboardData {
   upcomingCount: number;
   practiceCount: number;
   streakDays: number;
+  bestStreakDays: number;
+  recentDays: Array<{
+    date: string;
+    weekday: string;
+    practiced: boolean;
+    isToday: boolean;
+  }>;
   recentPlans: Array<{
     id: string;
     sessionId: string;
@@ -281,6 +288,32 @@ export async function getDsaDashboard(
     cursor.setUTCDate(cursor.getUTCDate() - 1);
   }
 
+  const weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"];
+  const recentDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(now);
+    d.setUTCDate(d.getUTCDate() - (6 - i));
+    const iso = d.toISOString().slice(0, 10);
+    return {
+      date: iso,
+      weekday: weekdayLetters[d.getUTCDay()] ?? "?",
+      practiced: days.has(iso),
+      isToday: i === 6,
+    };
+  });
+  let bestStreakDays = 0;
+  {
+    const dayNums = [...days]
+      .map((s) => Math.floor(Date.parse(s) / 86_400_000))
+      .sort((a, b) => a - b);
+    let run = 0;
+    let prev: number | null = null;
+    for (const n of dayNums) {
+      run = prev !== null && n === prev + 1 ? run + 1 : 1;
+      if (run > bestStreakDays) bestStreakDays = run;
+      prev = n;
+    }
+  }
+
   const pending = await db.dsaRecommendation.findMany({
     where: { userId, status: "PENDING" },
     orderBy: { createdAt: "desc" },
@@ -317,6 +350,8 @@ export async function getDsaDashboard(
     upcomingCount,
     practiceCount,
     streakDays,
+    bestStreakDays,
+    recentDays,
     recentPlans: plans.map((p) => ({
       id: p.id,
       sessionId: p.sessionId,
