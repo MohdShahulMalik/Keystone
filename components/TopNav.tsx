@@ -6,11 +6,11 @@ import { usePathname } from "next/navigation";
 import logo from "@/app/logo.png";
 
 const links = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/listings", label: "Listings" },
+  { href: "/job", label: "Job stats" },
+  { href: "/listings", label: "Job Listings" },
   { href: "/research/job", label: "Job research" },
-  { href: "/research/dsa", label: "DSA research" },
   { href: "/dsa", label: "DSA practice" },
+  { href: "/research/dsa", label: "DSA research" },
 ];
 
 export function TopNav() {

@@ -61,7 +61,7 @@ export async function updateStatus(id: string, status: JobStatus) {
     );
 
     safeRevalidate("/listings");
-    safeRevalidate("/dashboard");
+    safeRevalidate("/job");
     return { success: true };
   } catch (error) {
     // Keep the full throw server-side, but return a serializable shape the
