@@ -25,13 +25,12 @@ export function Tile({
 }
 
 /**
- * Ports `.section-label` + `::before` dash (Space Grotesk 600, 13px,
- * 0.12em tracking, uppercase, leading 1, flex, 0.75rem gap, 1.5rem x 2px
- * cyan dash) to Tailwind.
+ * Ports `.section-label` (Space Grotesk 600, 13px, 0.12em tracking,
+ * uppercase, leading 1) to Tailwind, without the leading dash.
  */
 export function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="flex items-center gap-3 font-display text-[13px] font-semibold uppercase leading-none tracking-[0.12em] text-acc-cyan before:h-0.5 before:w-6 before:flex-none before:bg-acc-cyan before:content-['']">
+    <p className="flex items-center gap-3 font-display text-[13px] font-semibold uppercase leading-none tracking-[0.12em] text-acc-cyan">
       {children}
     </p>
   );

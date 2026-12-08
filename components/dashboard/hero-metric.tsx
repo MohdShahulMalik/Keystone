@@ -22,10 +22,6 @@ export function HeroMetricCard({ listings }: { listings: JobListing[] }) {
       label="Headline metric"
       className="relative overflow-hidden p-6 sm:col-span-2 sm:p-9 lg:col-span-3 lg:row-span-2"
     >
-      <div
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_60%_at_30%_0%,rgba(0,184,214,0.12)_0%,transparent_70%)]"
-        aria-hidden="true"
-      />
       <div className="relative flex h-full min-w-0 flex-col">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <SectionLabel>Total tracked</SectionLabel>

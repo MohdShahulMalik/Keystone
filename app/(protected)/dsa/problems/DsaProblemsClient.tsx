@@ -99,7 +99,7 @@ export function DsaProblemsClient({
         </h1>
         <Link
           href="/research/dsa"
-          className="rounded-xl bg-gradient-to-br from-[var(--color-btn-primary-from)] to-[var(--color-btn-primary-to)] px-4 py-2.5 text-sm font-semibold text-[var(--color-btn-primary-text)] transition hover:brightness-105"
+          className="rounded-xl border border-acc-cyan bg-acc-cyan px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-200 hover:border-[#33C7DE] hover:bg-[#33C7DE]"
         >
           Plan new problems
         </Link>

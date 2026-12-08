@@ -122,7 +122,7 @@ export function DsaProblemCard({
             type="button"
             onClick={handleAdd}
             disabled={adding || added}
-            className="rounded-lg bg-gradient-to-br from-[var(--color-btn-primary-from)] to-[var(--color-btn-primary-to)] px-4 py-2 text-sm font-semibold text-[var(--color-btn-primary-text)] transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60"
+            className="rounded-lg border border-acc-cyan bg-acc-cyan px-4 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:border-[#33C7DE] hover:bg-[#33C7DE] disabled:cursor-wait disabled:opacity-60"
           >
             {isDone
               ? "Done"

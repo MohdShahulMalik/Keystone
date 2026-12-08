@@ -54,7 +54,7 @@ export function Filters({
         <button
           type="button"
           onClick={onAdd}
-          className="inline-flex min-h-10 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[var(--color-btn-primary-from)] to-[var(--color-btn-primary-to)] px-5 py-3 text-base font-bold text-[var(--color-btn-primary-text)] shadow-[0_4px_16px_hsl(190_100%_42%_/_0.4)] transition-all duration-200 ease-out hover:brightness-105 hover:shadow-[0_6px_20px_hsl(190_100%_42%_/_0.48)] min-[480px]:w-auto"
+          className="inline-flex min-h-10 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-acc-cyan bg-acc-cyan px-5 py-3 text-base font-bold text-white transition-colors duration-200 hover:border-[#33C7DE] hover:bg-[#33C7DE] min-[480px]:w-auto"
         >
           <svg
             className="h-5 w-5"

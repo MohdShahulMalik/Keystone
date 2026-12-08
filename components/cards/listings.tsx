@@ -72,7 +72,7 @@ export function JobListingCard({
       : null;
 
   const primaryButtonClass =
-    "flex w-full items-center justify-center rounded-xl bg-gradient-to-br from-[var(--color-btn-primary-from)] to-[var(--color-btn-primary-to)] px-5 py-3 font-bold text-btn-primary-text shadow-[0_4px_16px_hsl(190_100%_42%_/_0.4)] transition-all duration-200 ease-out hover:brightness-105 hover:shadow-[0_6px_20px_hsl(190_100%_42%_/_0.48)] sm:w-auto sm:px-7";
+    "flex w-full items-center justify-center rounded-xl border border-acc-cyan bg-acc-cyan px-5 py-3 font-bold text-white transition-colors duration-200 hover:border-[#33C7DE] hover:bg-[#33C7DE] sm:w-auto sm:px-7";
 
   const secondaryButtonClass =
     "flex w-full items-center justify-center rounded-lg border border-visit-border bg-transparent px-5 py-2.5 text-base font-semibold text-[var(--color-visit-text)] transition-all duration-200 ease-out hover:border-[var(--color-visit-border-hover)] hover:bg-[var(--color-visit-bg-hover)] hover:text-[var(--color-visit-text-hover)] hover:shadow-[0_2px_10px_hsl(190_100%_42%_/_0.14)] sm:w-auto sm:px-6";

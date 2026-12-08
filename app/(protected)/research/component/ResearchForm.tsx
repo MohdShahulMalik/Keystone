@@ -583,7 +583,7 @@ export function ResearchForm({ researchType, onStart }: ResearchFormProps) {
       <button
         type="submit"
         disabled={isUploadingResume}
-        className="flex w-full items-center justify-center rounded-xl bg-gradient-to-br from-[var(--color-btn-primary-from)] to-[var(--color-btn-primary-to)] px-5 py-3.5 text-base font-bold text-[var(--color-btn-primary-text)] shadow-btn-primary transition-all duration-200 enabled:hover:brightness-105 enabled:hover:shadow-btn-primary-hover disabled:cursor-wait disabled:opacity-70"
+        className="flex w-full items-center justify-center rounded-xl border border-acc-cyan bg-acc-cyan px-5 py-3.5 text-base font-bold text-white transition-colors duration-200 hover:border-[#33C7DE] hover:bg-[#33C7DE] disabled:cursor-wait disabled:opacity-70"
       >
         {isUploadingResume ? "Uploading resume…" : actionLabel}
       </button>
