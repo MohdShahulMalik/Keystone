@@ -99,14 +99,47 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
   const [waitingMaxH, setWaitingMaxH] = useState<number | undefined>(undefined);
   useEffect(() => {
     const el = topicRef.current;
-    if (!el) return;
+    if (!el || !data.topicMastery.length) {
+      setWaitingMaxH(undefined);
+      return;
+    }
     const update = () =>
       setWaitingMaxH(Math.ceil(el.getBoundingClientRect().height));
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [data.topicMastery]);
+  }, [data.topicMastery.length]);
+
+  // Cap Due reviews at 4 visible cards; the rest scroll inside the tile.
+  // Card heights vary (wrapped titles/buttons), so measure the 4th card.
+  const dueListRef = useRef<HTMLElement | null>(null);
+  const [dueListMaxH, setDueListMaxH] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const list = dueListRef.current;
+    if (!list || data.dueReviews.length <= 4) {
+      setDueListMaxH(undefined);
+      return;
+    }
+    const update = () => {
+      const cards = list.children;
+      if (cards.length <= 4) {
+        setDueListMaxH(undefined);
+        return;
+      }
+      const fourth = cards[3] as HTMLElement;
+      setDueListMaxH(
+        Math.ceil(fourth.offsetTop + fourth.offsetHeight - list.offsetTop),
+      );
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(list);
+    for (const card of Array.from(list.children).slice(0, 4)) {
+      ro.observe(card);
+    }
+    return () => ro.disconnect();
+  }, [data.dueReviews]);
 
   return (
     <div className="space-y-6">
@@ -472,102 +505,111 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
       </div>
 
       {/* Due, recent plans, topic mastery, waiting in one ordered grid */}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2 lg:items-stretch">
         <section
           aria-label="Due reviews"
-          className={`${tileClass} space-y-3 p-5`}
+          className={`${tileClass} flex h-full flex-col p-5`}
         >
-          <h2 className="text-base font-semibold text-foreground-900">
+          <h2 className="shrink-0 text-base font-semibold text-foreground-900">
             Due for review{" "}
             <span className="text-accent">{data.dueReviews.length}</span>
           </h2>
           {data.dueReviews.length === 0 ? (
-            <p className="rounded-xl border border-stroke bg-surface-800 p-4 text-sm text-foreground-600">
+            <p className="mt-3 rounded-xl border border-stroke bg-surface-800 p-4 text-sm text-foreground-600">
               Nothing due right now. Add a problem to practice from a research
               plan and it will show up here when it is time to revisit it.
             </p>
           ) : (
-            data.dueReviews.map((r) => (
-              <article
-                key={r.reviewId}
-                className="rounded-xl border border-stroke bg-surface-800 p-4"
-              >
-                <div className="flex flex-wrap items-start gap-2">
-                  <h3 className="min-w-0 flex-1 text-sm font-semibold break-words text-foreground-900">
-                    {r.frontendId ? (
-                      <span className="mr-2 text-foreground-600">
-                        {r.frontendId}.
-                      </span>
-                    ) : null}
-                    <a
-                      href={`https://leetcode.com/problems/${r.titleSlug}/`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline-offset-4 hover:text-accent hover:underline"
+            <section
+              ref={dueListRef}
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow cards.
+              tabIndex={0}
+              aria-label="Due reviews list"
+              className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+              style={dueListMaxH ? { maxHeight: dueListMaxH } : undefined}
+            >
+              {data.dueReviews.map((r) => (
+                <article
+                  key={r.reviewId}
+                  className="rounded-xl border border-stroke bg-surface-800 p-4"
+                >
+                  <div className="flex flex-wrap items-start gap-2">
+                    <h3 className="min-w-0 flex-1 text-sm font-semibold break-words text-foreground-900">
+                      {r.frontendId ? (
+                        <span className="mr-2 text-foreground-600">
+                          {r.frontendId}.
+                        </span>
+                      ) : null}
+                      <a
+                        href={`https://leetcode.com/problems/${r.titleSlug}/`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline-offset-4 hover:text-accent hover:underline"
+                      >
+                        {r.title}
+                      </a>
+                    </h3>
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase ${difficultyClass[r.difficulty] ?? difficultyClass.Medium}`}
                     >
-                      {r.title}
-                    </a>
-                  </h3>
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase ${difficultyClass[r.difficulty] ?? difficultyClass.Medium}`}
-                  >
-                    {r.difficulty}
-                  </span>
-                  <span className="text-xs text-foreground-600-subtle">
-                    due {formatDate(r.dueAt)}
-                    {r.overdue ? " · overdue" : ""}
-                  </span>
-                </div>
-                {rated[r.reviewId] ? (
-                  <p className="mt-2 text-xs text-emerald-400">
-                    Logged. Next review scheduled.
-                  </p>
-                ) : (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {RATINGS.map((rating) => (
+                      {r.difficulty}
+                    </span>
+                    <span className="text-xs text-foreground-600-subtle">
+                      due {formatDate(r.dueAt)}
+                      {r.overdue ? " · overdue" : ""}
+                    </span>
+                  </div>
+                  {rated[r.reviewId] ? (
+                    <p className="mt-2 text-xs text-emerald-400">
+                      Logged. Next review scheduled.
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {RATINGS.map((rating) => (
+                        <button
+                          key={rating}
+                          type="button"
+                          className={ghostBtn}
+                          disabled={busy !== null}
+                          onClick={() =>
+                            run(`rate-${r.reviewId}-${rating}`, async () => {
+                              await logDsaAttempt({
+                                problemId: r.problemId,
+                                rating,
+                              });
+                              setRated((prev) => ({
+                                ...prev,
+                                [r.reviewId]: true,
+                              }));
+                            })
+                          }
+                        >
+                          {rating === "AGAIN"
+                            ? "Again"
+                            : rating === "HARD"
+                              ? "Hard"
+                              : rating === "GOOD"
+                                ? "Good"
+                                : "Easy"}
+                        </button>
+                      ))}
                       <button
-                        key={rating}
                         type="button"
                         className={ghostBtn}
                         disabled={busy !== null}
                         onClick={() =>
-                          run(`rate-${r.reviewId}-${rating}`, async () => {
-                            await logDsaAttempt({
-                              problemId: r.problemId,
-                              rating,
-                            });
-                            setRated((prev) => ({
-                              ...prev,
-                              [r.reviewId]: true,
-                            }));
+                          run(`snooze-${r.reviewId}`, async () => {
+                            await snoozeDsaReview(r.reviewId, 3);
                           })
                         }
                       >
-                        {rating === "AGAIN"
-                          ? "Again"
-                          : rating === "HARD"
-                            ? "Hard"
-                            : rating === "GOOD"
-                              ? "Good"
-                              : "Easy"}
+                        Snooze 3d
                       </button>
-                    ))}
-                    <button
-                      type="button"
-                      className={ghostBtn}
-                      disabled={busy !== null}
-                      onClick={() =>
-                        run(`snooze-${r.reviewId}`, async () => {
-                          await snoozeDsaReview(r.reviewId, 3);
-                        })
-                      }
-                    >
-                      Snooze 3d
-                    </button>
-                  </div>
-                )}
-              </article>
-            ))
+                    </div>
+                  )}
+                </article>
+              ))}
+            </section>
           )}
         </section>
 
@@ -577,7 +619,7 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
               topicRef.current = el;
             }}
             aria-label="Topic mastery"
-            className={`${tileClass} p-5 order-3`}
+            className={`${tileClass} order-3 self-start p-5`}
           >
             <h2 className="text-base font-semibold text-foreground-900">
               Topic mastery
@@ -612,13 +654,14 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
         {data.recentPlans.length > 0 ? (
           <section
             aria-label="Recent plans"
-            className={`${tileClass} p-5 order-2`}
+            className={`${tileClass} flex h-full flex-col p-5 order-2`}
           >
             <h2 className="text-base font-semibold text-foreground-900">
               Recent plans
             </h2>
-            <div
-              className="mt-4 max-h-[21rem] space-y-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+            <section
+              className="mt-4 max-h-[21rem] min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 lg:max-h-none [scrollbar-width:thin]"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow plans.
               tabIndex={0}
               aria-label="Recent plans list"
             >
@@ -641,7 +684,7 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
                   </p>
                 </Link>
               ))}
-            </div>
+            </section>
           </section>
         ) : null}
 
@@ -666,8 +709,9 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
                 View all problems
               </Link>
             </div>
-            <div
+            <section
               className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow recommendations.
               tabIndex={0}
               aria-label="Waiting plans list"
             >
@@ -727,7 +771,7 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
                   </button>
                 </article>
               ))}
-            </div>
+            </section>
           </section>
         ) : null}
       </div>
