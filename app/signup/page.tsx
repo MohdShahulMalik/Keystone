@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type SubmitEvent, useState } from "react";
-import logo from "@/app/logo.png";
+import logo from "@/app/logo.webp";
 import { authClient } from "@/lib/auth-client";
 
 const FOCUS =
@@ -112,6 +112,7 @@ export default function SignupPage() {
             <Image
               src={logo}
               alt="Keystone logo"
+              sizes="40px"
               className="h-full w-full object-contain"
             />
           </span>

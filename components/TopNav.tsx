@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import logo from "@/app/logo.png";
+import logo from "@/app/logo.webp";
 
 const links = [
   { href: "/job", label: "Job stats" },
@@ -42,6 +42,7 @@ export function TopNav() {
             <Image
               src={logo}
               alt="Keystone"
+              sizes="36px"
               className="h-full w-full object-contain"
             />
           </span>

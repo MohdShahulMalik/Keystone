@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import logo from "@/app/logo.png";
+import logo from "@/app/logo.webp";
 
 export const metadata = {
   title: "Keystone · Track. Discover. Ace.",
@@ -172,6 +172,7 @@ export default function Home() {
               <Image
                 src={logo}
                 alt="Keystone logo"
+                sizes="36px"
                 className="h-full w-full object-contain"
               />
             </span>
