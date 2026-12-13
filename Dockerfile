@@ -61,9 +61,11 @@ ENV HOSTNAME=0.0.0.0
 COPY --from=opencode /root/.opencode/bin/opencode /usr/local/bin/opencode
 
 # Traced minimal server (node_modules subset included) + static assets.
+# No `public/` copy: the app ships no public assets (logo/favicon are
+# imported / app-router files served from .next/static), and an empty
+# public/ dir doesn't survive git or the build context.
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
 # Schema + migrations + the self-contained migrator.
 COPY --from=builder /app/prisma ./prisma
 COPY --from=migrator /migrator /migrator
