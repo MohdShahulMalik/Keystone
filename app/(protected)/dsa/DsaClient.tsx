@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, use, useEffect, useRef, useState } from "react";
 import {
   addDsaProblemToPractice,
   connectLeetCodeWithCookies,
@@ -12,7 +12,7 @@ import {
   snoozeDsaReview,
   syncLeetCodeNow,
 } from "@/app/actions/leetcode";
-import type { DsaDashboardData } from "@/lib/leetcode/queries";
+import type { DsaDashboardData, DsaPlanData } from "@/lib/leetcode/queries";
 
 const inputClass =
   "w-full rounded-xl border border-stroke bg-surface-800 px-4 py-3 text-sm text-foreground-900 outline-none transition-[border-color,box-shadow] placeholder:text-foreground-600-subtle focus:border-accent focus:shadow-[0_0_0_3px_var(--color-primary-ring)]";
@@ -48,7 +48,14 @@ function initials(name: string): string {
   return (clean.slice(0, 2) || "?").toUpperCase();
 }
 
-export function DsaClient({ data }: { data: DsaDashboardData }) {
+export function DsaClient({
+  dashboard,
+  plans,
+}: {
+  dashboard: Promise<DsaDashboardData>;
+  plans: Promise<DsaPlanData>;
+}) {
+  const data = use(dashboard);
   const router = useRouter();
   const [cookieText, setCookieText] = useState("");
   const [username, setUsername] = useState("");
@@ -62,7 +69,9 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
   // While a background sync runs, refresh so the status flips on its own.
   useEffect(() => {
     if (!syncing) return;
-    const t = setInterval(() => router.refresh(), 5000);
+    const t = setInterval(() => {
+      if (!document.hidden) router.refresh();
+    }, 5000);
     return () => clearInterval(t);
   }, [syncing, router]);
 
@@ -71,7 +80,6 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
     setError(null);
     try {
       await fn();
-      router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -651,130 +659,162 @@ export function DsaClient({ data }: { data: DsaDashboardData }) {
           </section>
         ) : null}
 
-        {data.recentPlans.length > 0 ? (
-          <section
-            aria-label="Recent plans"
-            className={`${tileClass} flex h-full flex-col p-5 order-2`}
-          >
-            <h2 className="text-base font-semibold text-foreground-900">
-              Recent plans
-            </h2>
-            <section
-              className="mt-4 max-h-[21rem] min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 lg:max-h-none [scrollbar-width:thin]"
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow plans.
-              tabIndex={0}
-              aria-label="Recent plans list"
-            >
-              {data.recentPlans.map((p) => (
-                <Link
-                  key={p.id}
-                  href={`/research/dsa?sessionId=${p.sessionId}`}
-                  className="group block rounded-xl border border-stroke bg-surface-800 p-4 transition hover:border-accent"
-                >
-                  <p className="font-semibold break-words text-foreground-900 group-hover:text-accent">
-                    {p.goal}
-                  </p>
-                  <p className="mt-1.5 text-xs text-foreground-600-subtle">
-                    {p.recommendationCount} problems
-                    {p.targetCompany ? ` · ${p.targetCompany}` : ""} ·{" "}
-                    {formatDate(p.createdAt)}
-                  </p>
-                  <p className="mt-2 text-xs font-medium text-accent">
-                    Open session →
-                  </p>
-                </Link>
-              ))}
-            </section>
-          </section>
-        ) : null}
-
-        {/* Waiting from your plans second, vertical stack */}
-        {data.pendingRecommendations.length > 0 ? (
-          <section
-            aria-label="From your plans"
-            className={`${tileClass} flex flex-col p-5 order-4`}
-            style={waitingMaxH ? { maxHeight: waitingMaxH } : undefined}
-          >
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="min-w-0 flex-1 text-base font-semibold text-foreground-900">
-                Waiting from your plans{" "}
-                <span className="text-accent">
-                  {data.pendingRecommendations.length}
-                </span>
-              </h2>
-              <Link
-                href="/dsa/problems"
-                className="text-xs font-medium text-accent underline-offset-4 hover:underline"
-              >
-                View all problems
-              </Link>
-            </div>
-            <section
-              className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow recommendations.
-              tabIndex={0}
-              aria-label="Waiting plans list"
-            >
-              {data.pendingRecommendations.map((rec, index) => (
-                <article
-                  key={rec.id}
-                  className="flex flex-wrap items-center gap-3 rounded-xl border border-stroke bg-surface-800 p-4"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="w-8 shrink-0 text-center text-xl font-extrabold text-accent/70"
-                  >
-                    {index + 1}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold break-words text-foreground-900">
-                      {rec.frontendId ? (
-                        <span className="mr-2 text-foreground-600">
-                          {rec.frontendId}.
-                        </span>
-                      ) : null}
-                      <a
-                        href={`https://leetcode.com/problems/${rec.titleSlug}/`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline-offset-4 hover:text-accent hover:underline"
-                      >
-                        {rec.title}
-                      </a>{" "}
-                      <span
-                        className={`ml-1 rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase ${difficultyClass[rec.difficulty] ?? difficultyClass.Medium}`}
-                      >
-                        {rec.difficulty}
-                      </span>
-                      <span className="ml-1 text-xs font-normal text-foreground-600-subtle">
-                        {rec.kind === "review" ? "review" : "new"}
-                      </span>
-                    </p>
-                    <p
-                      className="mt-1 line-clamp-2 text-sm break-words text-foreground-600"
-                      title={rec.reason}
-                    >
-                      {rec.reason}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className={ghostBtn}
-                    disabled={busy !== null}
-                    onClick={() =>
-                      run(`add-${rec.id}`, async () => {
-                        await addDsaProblemToPractice(rec.titleSlug);
-                      })
-                    }
-                  >
-                    Add to practice
-                  </button>
-                </article>
-              ))}
-            </section>
-          </section>
-        ) : null}
+        <Suspense
+          fallback={
+            <div
+              className={`${tileClass} order-2 min-h-48 motion-safe:animate-pulse`}
+            />
+          }
+        >
+          <PlanTiles
+            plans={plans}
+            waitingMaxH={waitingMaxH}
+            busy={busy}
+            run={run}
+          />
+        </Suspense>
       </div>
     </div>
+  );
+}
+
+function PlanTiles({
+  plans,
+  waitingMaxH,
+  busy,
+  run,
+}: {
+  plans: Promise<DsaPlanData>;
+  waitingMaxH: number | undefined;
+  busy: string | null;
+  run: (label: string, fn: () => Promise<void>) => Promise<void>;
+}) {
+  const data = use(plans);
+  return (
+    <>
+      {data.recentPlans.length > 0 ? (
+        <section
+          aria-label="Recent plans"
+          className={`${tileClass} flex h-full flex-col p-5 order-2`}
+        >
+          <h2 className="text-base font-semibold text-foreground-900">
+            Recent plans
+          </h2>
+          <section
+            className="mt-4 max-h-[21rem] min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 lg:max-h-none [scrollbar-width:thin]"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow plans.
+            tabIndex={0}
+            aria-label="Recent plans list"
+          >
+            {data.recentPlans.map((p) => (
+              <Link
+                key={p.id}
+                href={`/research/dsa?sessionId=${p.sessionId}`}
+                className="group block rounded-xl border border-stroke bg-surface-800 p-4 transition hover:border-accent"
+              >
+                <p className="font-semibold break-words text-foreground-900 group-hover:text-accent">
+                  {p.goal}
+                </p>
+                <p className="mt-1.5 text-xs text-foreground-600-subtle">
+                  {p.recommendationCount} problems
+                  {p.targetCompany ? ` · ${p.targetCompany}` : ""} ·{" "}
+                  {formatDate(p.createdAt)}
+                </p>
+                <p className="mt-2 text-xs font-medium text-accent">
+                  Open session →
+                </p>
+              </Link>
+            ))}
+          </section>
+        </section>
+      ) : null}
+
+      {/* Waiting from your plans second, vertical stack */}
+      {data.pendingRecommendations.length > 0 ? (
+        <section
+          aria-label="From your plans"
+          className={`${tileClass} flex flex-col p-5 order-4`}
+          style={waitingMaxH ? { maxHeight: waitingMaxH } : undefined}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="min-w-0 flex-1 text-base font-semibold text-foreground-900">
+              Waiting from your plans{" "}
+              <span className="text-accent">
+                {data.pendingRecommendations.length}
+              </span>
+            </h2>
+            <Link
+              href="/dsa/problems"
+              className="text-xs font-medium text-accent underline-offset-4 hover:underline"
+            >
+              View all problems
+            </Link>
+          </div>
+          <section
+            className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow recommendations.
+            tabIndex={0}
+            aria-label="Waiting plans list"
+          >
+            {data.pendingRecommendations.map((rec, index) => (
+              <article
+                key={rec.id}
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-stroke bg-surface-800 p-4"
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-8 shrink-0 text-center text-xl font-extrabold text-accent/70"
+                >
+                  {index + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold break-words text-foreground-900">
+                    {rec.frontendId ? (
+                      <span className="mr-2 text-foreground-600">
+                        {rec.frontendId}.
+                      </span>
+                    ) : null}
+                    <a
+                      href={`https://leetcode.com/problems/${rec.titleSlug}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline-offset-4 hover:text-accent hover:underline"
+                    >
+                      {rec.title}
+                    </a>{" "}
+                    <span
+                      className={`ml-1 rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase ${difficultyClass[rec.difficulty] ?? difficultyClass.Medium}`}
+                    >
+                      {rec.difficulty}
+                    </span>
+                    <span className="ml-1 text-xs font-normal text-foreground-600-subtle">
+                      {rec.kind === "review" ? "review" : "new"}
+                    </span>
+                  </p>
+                  <p
+                    className="mt-1 line-clamp-2 text-sm break-words text-foreground-600"
+                    title={rec.reason}
+                  >
+                    {rec.reason}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={ghostBtn}
+                  disabled={busy !== null}
+                  onClick={() =>
+                    run(`add-${rec.id}`, async () => {
+                      await addDsaProblemToPractice(rec.titleSlug);
+                    })
+                  }
+                >
+                  Add to practice
+                </button>
+              </article>
+            ))}
+          </section>
+        </section>
+      ) : null}
+    </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { addDsaProblemToPractice } from "@/app/actions/leetcode";
 import { DsaProblemCard } from "@/components/cards/dsa";
 import {
@@ -71,6 +71,7 @@ export function DsaProblemsClient({
   const [status, setStatus] = useState<DsaLibraryStatusFilter>("All");
   const [kind, setKind] = useState<DsaLibraryFilters["kind"]>("All");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const counts = useMemo(
@@ -78,8 +79,13 @@ export function DsaProblemsClient({
     [initialItems],
   );
   const filtered = useMemo(
-    () => filterDsaLibraryItems(initialItems, { status, kind, query }),
-    [initialItems, status, kind, query],
+    () =>
+      filterDsaLibraryItems(initialItems, {
+        status,
+        kind,
+        query: deferredQuery,
+      }),
+    [initialItems, status, kind, deferredQuery],
   );
   const visible = filtered.slice(0, visibleCount);
 
