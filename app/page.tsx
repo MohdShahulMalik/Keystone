@@ -597,7 +597,7 @@ export default function Home() {
         {/* ============ FEATURES ============ */}
         <section
           id="features"
-          className="mx-auto max-w-6xl scroll-mt-20 px-8 py-20 sm:px-10 sm:py-24 xl:px-6"
+          className="mx-auto max-w-6xl scroll-mt-20 px-8 py-20 [contain-intrinsic-block-size:auto_800px] [content-visibility:auto] sm:px-10 sm:py-24 xl:px-6"
         >
           <h2 className="max-w-2xl text-3xl font-bold tracking-tight text-ice sm:text-4xl">
             One system for the entire hunt.
@@ -691,7 +691,7 @@ export default function Home() {
         {/* ============ HOW IT WORKS ============ */}
         <section
           id="how-it-works"
-          className="mx-auto max-w-6xl scroll-mt-20 px-8 py-20 sm:px-10 sm:py-24 xl:px-6"
+          className="mx-auto max-w-6xl scroll-mt-20 px-8 py-20 [contain-intrinsic-block-size:auto_2200px] [content-visibility:auto] sm:px-10 sm:py-24 xl:px-6"
         >
           <h2 className="max-w-2xl text-3xl font-bold tracking-tight text-ice sm:text-4xl">
             Four steps from resume to offer.
