@@ -25,9 +25,18 @@ function createPrismaClient() {
     connectionString: url,
   });
 
-  return new PrismaClient({
-    adapter,
-  });
+  if (process.env.BENCHMARK_TIMING === "1") {
+    const client = new PrismaClient({
+      adapter,
+      log: [{ emit: "event", level: "query" }],
+    });
+    client.$on("query", ({ duration }) => {
+      // No SQL, arguments or user identifiers in benchmark output.
+      console.info(`[benchmark:query] ${duration}`);
+    });
+    return client;
+  }
+  return new PrismaClient({ adapter });
 }
 
 export const db = globalForPrisma.prisma || createPrismaClient();
