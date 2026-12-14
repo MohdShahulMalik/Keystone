@@ -1,0 +1,48 @@
+name: Keystone benchmarks
+on:
+  workflow_dispatch:
+  push:
+    branches: [performance/benchmarking]
+    paths:
+      - ".github/workflows/benchmark.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keystone-benchmarks
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run playwright install --with-deps chromium --only-shell
+      - run: bun test tests/unit/benchmark.test.mjs
+      - name: Measure staging
+        env:
+          BENCHMARK_URL: ${{ vars.BENCHMARK_URL }}
+          BENCHMARK_EMAIL: ${{ secrets.BENCHMARK_EMAIL }}
+          BENCHMARK_PASSWORD: ${{ secrets.BENCHMARK_PASSWORD }}
+        run: |
+          : "${BENCHMARK_URL:?Set BENCHMARK_URL to your staging origin}"
+          bun run benchmark --url "$BENCHMARK_URL" --out benchmark-results.json
+      - name: Keep results even when a budget fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystone-benchmarks
+          path: benchmark-results.json
+          if-no-files-found: warn
+          retention-days: 7
