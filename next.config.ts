@@ -39,7 +39,9 @@ const nextConfig: NextConfig = {
   // ("./pdf.worker.mjs"); bundling it into the server chunks breaks that
   // resolution (prod: "Setting up fake worker failed: Cannot find module").
   // Keep it external so it runs from real node_modules.
-  serverExternalPackages: ["pdf-parse"],
+  // ws probes optional native modules. Bundling those probes can substitute
+  // empty modules and break Neon connections on the first masked frame.
+  serverExternalPackages: ["pdf-parse", "ws"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
