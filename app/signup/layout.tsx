@@ -1,15 +1,13 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { auth } from "@/lib/auth";
+import { getSessionUserId } from "@/lib/session-guard";
 
 export default async function SignupPageLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (session) redirect("/job");
+  if (await getSessionUserId()) redirect("/job");
 
   // Keep in sync with app/login/layout.tsx — the Google button must vanish
   // when OAuth credentials are not configured.

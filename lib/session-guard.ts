@@ -1,19 +1,23 @@
+import { getSessionCookie } from "better-auth/cookies";
 import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import { cache } from "react";
 
 /**
  * Resolves the authenticated user's id from the incoming request's session,
  * or null when the caller is not authenticated (or there is no request
  * context — e.g. a background pipeline or a direct test invocation).
  */
-export async function getSessionUserId(): Promise<string | null> {
+export const getSessionUserId = cache(async (): Promise<string | null> => {
   try {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const requestHeaders = await headers();
+    if (!getSessionCookie(requestHeaders)) return null;
+    const { auth } = await import("@/lib/auth");
+    const session = await auth.api.getSession({ headers: requestHeaders });
     return session?.user?.id ?? null;
   } catch {
     return null;
   }
-}
+});
 
 /**
  * Server Action / Server Component guard. Throws ("Unauthorized") unless a

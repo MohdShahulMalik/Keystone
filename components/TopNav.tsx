@@ -16,11 +16,6 @@ const links = [
 export function TopNav() {
   const pathname = usePathname();
 
-  // The landing page ships its own marketing nav, and the auth pages ship
-  // their own centered brand — avoid a double header.
-  if (pathname === "/" || pathname === "/login" || pathname === "/signup")
-    return null;
-
   // Research pages render a floating "open sessions" button over the nav's
   // left edge on mobile — reserve room for it only there so other pages
   // (listings, dashboard) keep the full width for their links.

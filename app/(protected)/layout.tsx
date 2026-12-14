@@ -1,14 +1,18 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { auth } from "@/lib/auth";
+import { TopNav } from "@/components/TopNav";
+import { getSessionUserId } from "@/lib/session-guard";
 
 export default async function ProtectedLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) redirect("/login");
-  return children;
+  if (!(await getSessionUserId())) redirect("/login");
+  return (
+    <>
+      <TopNav />
+      {children}
+    </>
+  );
 }
