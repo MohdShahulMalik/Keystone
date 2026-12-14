@@ -1,17 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { addDsaProblemToPractice } from "@/app/actions/leetcode";
 import { getDefaultModelAction, startResearch } from "@/app/actions/research";
 import {
-  getSearchSessionByAnyId,
-  getSearchSessionHistory,
+  getSearchSessionWithHistory,
   getSubagentHistory,
 } from "@/app/actions/search";
 import type { SearchSession } from "@/app/generated/prisma";
-import { AgentResponse } from "@/components/AgentResponse";
 import { DsaPlanPanel, DsaProblemCard } from "@/components/cards/dsa";
 import { JobListingCard } from "@/components/cards/listings";
 import { useResearchStream } from "@/hooks/useResearchStream";
@@ -26,7 +25,13 @@ import type { ModelRef } from "@/lib/types/opencode";
 import type { TextSegment } from "@/lib/types/research";
 import type { JobStatus } from "@/lib/types/status";
 import { ResearchForm, type UserPreferences } from "./ResearchForm";
-import { SubagentView } from "./SubagentView";
+
+const AgentResponse = dynamic(() =>
+  import("@/components/AgentResponse").then((m) => m.AgentResponse),
+);
+const SubagentView = dynamic(() =>
+  import("./SubagentView").then((m) => m.SubagentView),
+);
 
 type ResearchClientProps = {
   mode: "job" | "dsa";
@@ -177,40 +182,6 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
     useState<UserPreferences | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(20);
-  // Server default model resolved straight from the OpenCode SDK. Used as
-  // the fallback when a session's stored preferences have no model.
-  const [sdkDefault, setSdkDefault] = useState<ModelRef | undefined>();
-  const sdkDefaultRef = useRef<ModelRef | undefined>(undefined);
-
-  useEffect(() => {
-    let cancelled = false;
-    getDefaultModelAction()
-      .then((def) => {
-        if (cancelled) return;
-        sdkDefaultRef.current = def;
-        setSdkDefault(def);
-      })
-      .catch((error: unknown) => {
-        console.warn("[research] could not resolve default model", error);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // If the SDK default lands after the session prefs were loaded, fill the
-  // missing model so the header shows the server's default.
-  useEffect(() => {
-    setUserPreferences((prev) => {
-      if (!prev || prev.model || !sdkDefault) return prev;
-      return {
-        ...prev,
-        model: sdkDefault,
-        modelLabel: `${sdkDefault.providerID}/${sdkDefault.id}${sdkDefault.variant ? `:${sdkDefault.variant}` : ""}`,
-      };
-    });
-  }, [sdkDefault]);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -231,9 +202,9 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
     setHistoryLoaded(false);
     (async () => {
       try {
-        const s = await getSearchSessionByAnyId(urlSessionId);
+        const result = await getSearchSessionWithHistory(urlSessionId);
         if (cancelled) return;
-        if (!s) {
+        if (!result) {
           // Older subagent links pointed ?sessionId= at the child id, which
           // only resolves in SubagentSession - fall back before giving up.
           const subagent = await getSubagentHistory(urlSessionId);
@@ -255,19 +226,21 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
           return;
         }
 
+        const { session: s, history } = result;
         setSession(s);
         setLegacySubagentId(null);
-        const dbPrefs = prefsFromDb(
-          (s as { preferences?: unknown }).preferences ?? null,
-          sdkDefaultRef.current,
-          mode,
-        );
-        if (dbPrefs) setUserPreferences(dbPrefs);
-        const h = await getSearchSessionHistory(s.id);
-        if (cancelled) return;
-        // Null means the session vanished mid-load (or is not ours anymore)
-        // — render it like an empty history rather than crash.
-        const history = h ?? { segments: [], results: [] };
+        const dbPrefs = prefsFromDb(s.preferences, undefined, mode);
+        setUserPreferences(dbPrefs);
+        if (dbPrefs && !dbPrefs.model) {
+          getDefaultModelAction()
+            .then((model) => {
+              if (!cancelled && model)
+                setUserPreferences(prefsFromDb(s.preferences, model, mode));
+            })
+            .catch((error) =>
+              console.warn("[research] could not resolve default model", error),
+            );
+        }
         setHistorySegments(
           history.segments.map((r) => ({
             id: `db-${r.seq}`,
@@ -383,9 +356,8 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
       : liveStatus;
   const segments = live.segments;
   const jobs = live.jobs;
-  const listings: JobListing[] = jobs.map(toJobListing);
-  const visibleListings = listings.slice(0, visibleCount);
-  const hasMore = listings.length > visibleCount;
+  const visibleListings = jobs.slice(0, visibleCount).map(toJobListing);
+  const hasMore = jobs.length > visibleCount;
   const isStreaming = status === "running" || status === "connecting";
 
   const startResearchHandler = async (preferences: UserPreferences) => {
@@ -676,10 +648,10 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
               {jobs.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => setVisibleCount(listings.length)}
+                  onClick={() => setVisibleCount(jobs.length)}
                   className="text-xs font-medium text-accent underline-offset-4 hover:underline"
                 >
-                  Show all ({listings.length})
+                  Show all ({jobs.length})
                 </button>
               ) : null}
             </div>
@@ -717,7 +689,7 @@ export function ResearchClient({ mode, label }: ResearchClientProps) {
                   onClick={() => setVisibleCount((c) => c + 20)}
                   className="rounded-xl border border-stroke bg-surface-800 px-6 py-2.5 text-sm font-semibold text-foreground-900 transition hover:bg-surface-700"
                 >
-                  Load more ({listings.length - visibleCount} remaining)
+                  Load more ({jobs.length - visibleCount} remaining)
                 </button>
               </div>
             ) : null}

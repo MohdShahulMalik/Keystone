@@ -20,6 +20,7 @@ import {
   getSearchSessionByAnyId,
   getSearchSessionHistory,
   getSearchSessionsWithMetaData,
+  getSearchSessionWithHistory,
   getSubagentHistory,
 } from "@/app/actions/search";
 import { db } from "@/lib/db";
@@ -146,6 +147,28 @@ describe("getSearchSessionByAnyId", () => {
       where: { OR: unknown[] };
     };
     expect(arg.where.OR).toEqual([{ id: "abc" }, { openCodeSessionId: "abc" }]);
+  });
+});
+
+describe("getSearchSessionWithHistory", () => {
+  test("uses the owned database id for both reads when opening an external id", async () => {
+    const mocked = stub({
+      searchSession: { findFirst: mock(async () => ({ id: "db-1" })) },
+    });
+    await getSearchSessionWithHistory("external-1");
+    expect(mocked.searchSession.findFirst).toHaveBeenCalledTimes(1);
+    for (const model of [mocked.researchSegment, mocked.searchResult]) {
+      expect(model.findMany.mock.calls[0][0]).toMatchObject({
+        where: { sessionId: "db-1" },
+      });
+    }
+  });
+
+  test("does not read history for an inaccessible session", async () => {
+    const mocked = stub({});
+    expect(await getSearchSessionWithHistory("not-mine")).toBeNull();
+    expect(mocked.researchSegment.findMany).not.toHaveBeenCalled();
+    expect(mocked.searchResult.findMany).not.toHaveBeenCalled();
   });
 });
 

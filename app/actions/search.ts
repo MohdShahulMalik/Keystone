@@ -92,6 +92,12 @@ export async function getSearchSessionByAnyId(
   return session;
 }
 
+export async function getSearchSessionWithHistory(sessionId: string) {
+  const session = await getSearchSessionByAnyId(sessionId);
+  if (!session) return null;
+  return { session, history: await readOwnedHistory(session.id) };
+}
+
 export async function getSearchSessionHistory(dbSessionId: string): Promise<{
   segments: {
     seq: number;
@@ -119,7 +125,10 @@ export async function getSearchSessionHistory(dbSessionId: string): Promise<{
     getDbReadTimeoutMs(),
   );
   if (!owned) return null;
+  return readOwnedHistory(owned.id);
+}
 
+async function readOwnedHistory(sessionId: string) {
   const [segments, results] = await Promise.all([
     withResilientDb(
       () =>
@@ -131,7 +140,7 @@ export async function getSearchSessionHistory(dbSessionId: string): Promise<{
             toolId: true,
             timeTaken: true,
           },
-          where: { sessionId: owned.id },
+          where: { sessionId },
           orderBy: { seq: "asc" },
           take: 2000,
         }),
@@ -146,7 +155,7 @@ export async function getSearchSessionHistory(dbSessionId: string): Promise<{
             kind: true,
             dsaProblemSlug: true,
           },
-          where: { sessionId: owned.id },
+          where: { sessionId },
           take: 2000,
         }),
       getDbReadTimeoutMs(),

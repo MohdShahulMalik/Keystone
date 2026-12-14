@@ -1,10 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  getAvailableModelsAction,
-  getDefaultModelAction,
-} from "@/app/actions/research";
+import { getAvailableModelsAction } from "@/app/actions/research";
 import { updateResume, uploadResume } from "@/app/actions/resumes";
 import type { ModelRef, ModelV2Info } from "@/lib/types/opencode";
 import { TagInput } from "./TagInput";
@@ -125,24 +122,14 @@ export function ResearchForm({ researchType, onStart }: ResearchFormProps) {
     let cancelled = false;
     (async () => {
       try {
-        const [data, sdkDefault] = await Promise.all([
-          getAvailableModelsAction(),
-          getDefaultModelAction().catch(() => undefined),
-        ]);
+        const data = await getAvailableModelsAction();
         if (cancelled) return;
         setModels(data);
         if (data.length > 0) {
           // Default: the server's default model from the SDK — the first
           // enabled model in the v2 catalog — falling back to the newest
           // listed model when the SDK default is not in the list.
-          const preferred = sdkDefault
-            ? data.find(
-                (m) =>
-                  m.providerID === sdkDefault.providerID &&
-                  m.id === sdkDefault.id,
-              )
-            : undefined;
-          const pick = preferred ?? data[0];
+          const pick = data.find((model) => model.enabled) ?? data[0];
           setSelectedModelId(`${pick.providerID}/${pick.id}`);
           const preferredVariant =
             pick.variants.find((v) => v.id === "high")?.id ??
