@@ -5,11 +5,11 @@ import {
   ConfirmationBox,
   type ConfirmationBoxHandle,
 } from "@/components/confirmation-box";
-import type { JobListing } from "@/lib/types/jobs";
+import type { ListingCardData } from "@/lib/types/jobs";
 import type { JobStatus } from "@/lib/types/status";
 
 interface JobListingCardProps {
-  listing: JobListing;
+  listing: ListingCardData;
   onStatusChange?: (
     id: string,
     status: JobStatus,

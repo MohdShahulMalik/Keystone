@@ -1,14 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { deleteJobListing } from "@/app/actions/jobs";
 import { updateStatus } from "@/app/actions/status";
 import { JobListingCard } from "@/components/cards/listings";
 import { type FilterGroup, Filters } from "@/components/Filters";
-import type { JobListing } from "@/lib/types/jobs";
+import type { ListingCardData } from "@/lib/types/jobs";
 import type { JobStatus } from "@/lib/types/status";
 
+const PAGE_SIZE = 20;
 const statuses: JobStatus[] = [
   "OPEN",
   "APPLIED",
@@ -19,7 +19,7 @@ const statuses: JobStatus[] = [
 ];
 
 interface ListingsClientProps {
-  initialListings: JobListing[];
+  initialListings: ListingCardData[];
 }
 
 function formatFilterLabel(value: string) {
@@ -32,19 +32,19 @@ function formatFilterLabel(value: string) {
     .join(" ");
 }
 
-function getLocationTypeLocation(listing: JobListing) {
+function getLocationTypeLocation(listing: ListingCardData) {
   return listing.country ?? listing.location;
 }
 
-function getLocationTypeValue(listing: JobListing) {
+function getLocationTypeValue(listing: ListingCardData) {
   return `${getLocationTypeLocation(listing)}__${listing.type}`;
 }
 
-function getLocationTypeLabel(listing: JobListing) {
+function getLocationTypeLabel(listing: ListingCardData) {
   return `${getLocationTypeLocation(listing)} - ${formatFilterLabel(listing.type)}`;
 }
 
-function getLocationTypeFilterOptions(listings: JobListing[]) {
+function getLocationTypeFilterOptions(listings: ListingCardData[]) {
   const options = new Map<string, { label: string; value: string }>();
 
   for (const listing of listings) {
@@ -80,31 +80,36 @@ function matchesSelectedValues(selectedValues: string[], value: string) {
 }
 
 export function ListingsClient({ initialListings }: ListingsClientProps) {
-  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
+  const query = useDeferredValue(searchQuery).toLowerCase();
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>(["All"]);
   const [selectedLocationTypes, setSelectedLocationTypes] = useState<string[]>([
     "All",
   ]);
 
   // Optimistic store: applied instantly, reconciled with the server value on
-  // success (`router.refresh()`) and rolled back on failure, so slow Neon
+  // success (server action revalidation) and rolled back on failure, so slow Neon
   // roundtrips never block the UI.
   const [listings, setListings] = useState(initialListings);
   const [actionError, setActionError] = useState<string | null>(null);
   const listingsRef = useRef(listings);
   listingsRef.current = listings;
   // In-flight optimistic intents, re-applied when the post-refresh server
-  // snapshot arrives so `router.refresh()` can't flash stale rows.
+  // snapshot arrives so revalidation can't flash stale rows.
   const pendingStatusRef = useRef(new Map<string, JobStatus>());
   const pendingDeleteRef = useRef(new Set<string>());
   const removedRef = useRef(
-    new Map<string, { item: JobListing; index: number }>(),
+    new Map<string, { item: ListingCardData; index: number }>(),
   );
 
   useEffect(() => {
     const deleted = pendingDeleteRef.current;
     const pendingById = pendingStatusRef.current;
+    if (!deleted.size && !pendingById.size) {
+      setListings(initialListings);
+      return;
+    }
     setListings(
       initialListings
         .filter((listing) => !deleted.has(listing.id))
@@ -138,28 +143,34 @@ export function ListingsClient({ initialListings }: ListingsClientProps) {
       label: "Status",
       options: statusFilterOptions,
       selectedValues: selectedStatuses,
-      onToggle: (status) =>
+      onToggle: (status) => {
+        setVisibleCount(PAGE_SIZE);
         setSelectedStatuses((current) =>
           getNextSelectedValues(current, status),
-        ),
+        );
+      },
       multiSelect: true,
     },
     {
       label: "Location & Setup",
       options: locationTypeFilterOptions,
       selectedValues: selectedLocationTypes,
-      onToggle: (locationType) =>
+      onToggle: (locationType) => {
+        setVisibleCount(PAGE_SIZE);
         setSelectedLocationTypes((current) =>
           getNextSelectedValues(current, locationType),
-        ),
+        );
+      },
       multiSelect: true,
     },
   ];
 
   const filteredListings = listings.filter((listing) => {
-    const searchable =
-      `${listing.company} ${listing.title} ${listing.location} ${listing.country ?? ""} ${listing.type}`.toLowerCase();
-    const matchesSearch = searchable.includes(searchQuery.toLowerCase());
+    const matchesSearch =
+      !query ||
+      `${listing.company} ${listing.title} ${listing.location} ${listing.country ?? ""} ${listing.type}`
+        .toLowerCase()
+        .includes(query);
     const matchesStatus = matchesSelectedValues(
       selectedStatuses,
       listing.status,
@@ -200,7 +211,6 @@ export function ListingsClient({ initialListings }: ListingsClientProps) {
       );
       return { success: false };
     }
-    router.refresh();
     return { success: true };
   }
 
@@ -234,7 +244,6 @@ export function ListingsClient({ initialListings }: ListingsClientProps) {
       return { success: false as const, error: message };
     }
     removedRef.current.delete(id);
-    router.refresh();
     return { success: true as const, data: result.data };
   }
 
@@ -243,7 +252,10 @@ export function ListingsClient({ initialListings }: ListingsClientProps) {
       <Filters
         cardName="Job"
         onAdd={() => {}}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(value) => {
+          setVisibleCount(PAGE_SIZE);
+          setSearchQuery(value);
+        }}
         searchValue={searchQuery}
         filterGroups={filterGroups}
       />
@@ -273,7 +285,7 @@ export function ListingsClient({ initialListings }: ListingsClientProps) {
       ) : null}
 
       <section className="mt-3 space-y-4" aria-label="Job listings">
-        {filteredListings.map((listing) => (
+        {filteredListings.slice(0, visibleCount).map((listing) => (
           <JobListingCard
             key={listing.id}
             listing={listing}
@@ -283,6 +295,15 @@ export function ListingsClient({ initialListings }: ListingsClientProps) {
           />
         ))}
 
+        {visibleCount < filteredListings.length ? (
+          <button
+            type="button"
+            className="w-full rounded-xl border border-stroke bg-surface-700 p-3 text-accent hover:bg-surface-800"
+            onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+          >
+            Load more ({filteredListings.length - visibleCount} remaining)
+          </button>
+        ) : null}
         {filteredListings.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-stroke-muted bg-surface-700 p-10 text-center text-foreground-600">
             No listings match these filters.

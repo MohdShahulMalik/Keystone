@@ -1,9 +1,8 @@
-import { countStatuses, funnelStages } from "@/lib/dashboard/metrics";
-import type { JobListing } from "@/lib/types/jobs";
+import { funnelStages, type StatusCounts } from "@/lib/dashboard/metrics";
 import { Eyebrow, Tile } from "./tile";
 
-export function PipelineCard({ listings }: { listings: JobListing[] }) {
-  const stages = funnelStages(countStatuses(listings));
+export function PipelineCard({ counts }: { counts: StatusCounts }) {
+  const stages = funnelStages(counts);
 
   return (
     <Tile

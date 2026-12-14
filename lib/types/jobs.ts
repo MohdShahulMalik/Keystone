@@ -28,6 +28,11 @@ export interface JobListing {
   updatedAt: Date;
 }
 
+export type ListingCardData = Omit<
+  JobListing,
+  "userId" | "notes" | "appliedAt" | "createdAt" | "updatedAt"
+>;
+
 interface JobImportSuccess {
   index: number;
   success: true;

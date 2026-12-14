@@ -1,5 +1,10 @@
-import type { JobListing } from "@/lib/types/jobs";
+import type { JobListing as FullListing } from "@/lib/types/jobs";
 import type { JobStatus } from "@/lib/types/status";
+
+export type JobListing = Pick<
+  FullListing,
+  "id" | "title" | "company" | "salary" | "status" | "createdAt"
+>;
 
 export const WEEKS = 12;
 /** Circumference of the donut ring (r=50) used for stroke-dasharray math. */
@@ -28,10 +33,16 @@ export interface StatusCounts {
 
 /** Bucketed status totals — the shared source for hero, conversion and pipeline cards. */
 export function countStatuses(listings: JobListing[]): StatusCounts {
-  const saved = listings.filter((l) => l.status === "OPEN").length;
-  const applied = listings.filter((l) => l.status === "APPLIED").length;
-  const interviews = listings.filter((l) => l.status === "INTERVIEW").length;
-  const offers = listings.filter((l) => l.status === "OFFER").length;
+  let saved = 0;
+  let applied = 0;
+  let interviews = 0;
+  let offers = 0;
+  for (const { status } of listings) {
+    if (status === "OPEN") saved++;
+    else if (status === "APPLIED") applied++;
+    else if (status === "INTERVIEW") interviews++;
+    else if (status === "OFFER") offers++;
+  }
 
   return {
     total: listings.length,

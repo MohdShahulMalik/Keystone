@@ -1,16 +1,21 @@
 import {
   appsPerDay,
-  countStatuses,
   dayStreak,
+  type JobListing,
+  type StatusCounts,
   sparkPoints,
   WEEKS,
   weekBuckets,
 } from "@/lib/dashboard/metrics";
-import type { JobListing } from "@/lib/types/jobs";
 import { Pill, SectionLabel, Tile } from "./tile";
 
-export function HeroMetricCard({ listings }: { listings: JobListing[] }) {
-  const counts = countStatuses(listings);
+export function HeroMetricCard({
+  listings,
+  counts,
+}: {
+  listings: JobListing[];
+  counts: StatusCounts;
+}) {
   const buckets = weekBuckets(listings);
   const streak = dayStreak(listings);
   const { total, appliedPlus, offers } = counts;

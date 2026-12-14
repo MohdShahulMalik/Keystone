@@ -1,5 +1,5 @@
+import type { JobListing } from "@/lib/dashboard/metrics";
 import { formatComp, pct, salaryStats } from "@/lib/dashboard/metrics";
-import type { JobListing } from "@/lib/types/jobs";
 import { Eyebrow, Tile } from "./tile";
 
 /**

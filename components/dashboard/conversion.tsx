@@ -1,9 +1,8 @@
-import { countStatuses, pct, RING_C } from "@/lib/dashboard/metrics";
-import type { JobListing } from "@/lib/types/jobs";
+import { pct, RING_C, type StatusCounts } from "@/lib/dashboard/metrics";
 import { Dot, Pill, SectionLabel, Tile } from "./tile";
 
-export function ConversionCard({ listings }: { listings: JobListing[] }) {
-  const { total, appliedPlus, interviewPlus, offers } = countStatuses(listings);
+export function ConversionCard({ counts }: { counts: StatusCounts }) {
+  const { total, appliedPlus, interviewPlus, offers } = counts;
 
   const savedToApplied = total === 0 ? 0 : appliedPlus / total;
   const appliedToInterview =

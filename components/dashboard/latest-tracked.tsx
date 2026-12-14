@@ -1,15 +1,10 @@
 import Link from "next/link";
+import type { JobListing } from "@/lib/dashboard/metrics";
 import { STATUS_DOT } from "@/lib/dashboard/metrics";
-import type { JobListing } from "@/lib/types/jobs";
 import { Dot, Eyebrow, Tile } from "./tile";
 
 export function LatestTrackedCard({ listings }: { listings: JobListing[] }) {
-  const latest = [...listings]
-    .sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    )
-    .slice(0, 4);
+  const latest = listings.slice(0, 4);
 
   return (
     <Tile

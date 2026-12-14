@@ -19,6 +19,7 @@ import type {
   JobImportResponse,
   JobImportResult,
   JobListing,
+  ListingCardData,
 } from "@/lib/types/jobs";
 
 /**
@@ -34,7 +35,7 @@ function safeRevalidate(path: string): void {
   }
 }
 
-export async function getJobListings(): Promise<JobListing[]> {
+export async function getJobListings(): Promise<ListingCardData[]> {
   const userId = await requireUserId();
   // Never let a driver throw (notably the Neon's bare `ErrorEvent`, which
   // cannot cross the Flight/RSC boundary) escape raw into the listings
@@ -48,6 +49,20 @@ export async function getJobListings(): Promise<JobListing[]> {
         db.jobListing.findMany({
           where: { userId },
           orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            title: true,
+            company: true,
+            location: true,
+            url: true,
+            description: true,
+            salary: true,
+            experience: true,
+            visa: true,
+            type: true,
+            country: true,
+            status: true,
+          },
         }),
       getDbReadTimeoutMs(),
     );
