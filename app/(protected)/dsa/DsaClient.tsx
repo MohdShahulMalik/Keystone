@@ -12,6 +12,10 @@ import {
   snoozeDsaReview,
   syncLeetCodeNow,
 } from "@/app/actions/leetcode";
+import {
+  cleanCookieValue,
+  inspectLeetCodeCookies,
+} from "@/lib/leetcode/client";
 import type { DsaDashboardData, DsaPlanData } from "@/lib/leetcode/queries";
 
 const inputClass =
@@ -48,6 +52,280 @@ function initials(name: string): string {
   return (clean.slice(0, 2) || "?").toUpperCase();
 }
 
+type TokenFields = { session: string; csrf: string; cfClearance?: string };
+
+function CookieConnectForm({
+  busy,
+  submitLabel,
+  onConnect,
+}: {
+  busy: boolean;
+  submitLabel: string;
+  onConnect: (value: TokenFields) => Promise<void>;
+}) {
+  const [pasteText, setPasteText] = useState("");
+  const [session, setSession] = useState("");
+  const [csrf, setCsrf] = useState("");
+  const [cfClearance, setCfClearance] = useState("");
+  const [showValues, setShowValues] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
+
+  const applyPaste = (text: string) => {
+    setPasteText(text);
+    setPasteHint(null);
+    const found = inspectLeetCodeCookies(text);
+    if (found.session) setSession(found.session);
+    if (found.csrf) setCsrf(found.csrf);
+    if (found.cfClearance) setCfClearance(found.cfClearance);
+  };
+
+  const pasteFromClipboard = async () => {
+    try {
+      applyPaste(await navigator.clipboard.readText());
+    } catch {
+      setPasteHint(
+        "Browser blocked clipboard access — click the box and press Ctrl+V instead.",
+      );
+    }
+  };
+
+  const cleanField =
+    (setter: (value: string) => void) =>
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const raw = e.target.value;
+      // Tokens never contain spaces; a pasted "name=value" gets unwrapped too.
+      setter(
+        /(?:LEETCODE_SESSION|csrftoken|cf_clearance)\s*[:=]/i.test(raw)
+          ? cleanCookieValue(raw)
+          : raw.replace(/\s+/g, ""),
+      );
+    };
+
+  const ready = session.trim().length > 0 && csrf.trim().length > 0;
+  const checklist = [
+    {
+      label: "LEETCODE_SESSION",
+      hint: "required — your login session",
+      value: session,
+    },
+    { label: "csrftoken", hint: "required", value: csrf },
+    {
+      label: "cf_clearance",
+      hint: "optional — include if you have it",
+      value: cfClearance,
+    },
+  ];
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready || busy) return;
+    setFormError(null);
+    try {
+      await onConnect({
+        session: cleanCookieValue(session),
+        csrf: cleanCookieValue(csrf),
+        cfClearance: cfClearance.trim()
+          ? cleanCookieValue(cfClearance)
+          : undefined,
+      });
+      setPasteText("");
+      setSession("");
+      setCsrf("");
+      setCfClearance("");
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Could not connect — try again.",
+      );
+    }
+  };
+
+  const fieldClass = `${inputClass} font-mono text-xs`;
+  const fieldType = showValues ? "text" : "password";
+
+  return (
+    <form onSubmit={submit} className="mt-4 space-y-4" noValidate>
+      <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-foreground-600">
+        <li>
+          Log in at{" "}
+          <span className="font-medium text-foreground-900">leetcode.com</span>{" "}
+          in this browser.
+        </li>
+        <li>
+          Press{" "}
+          <kbd className="rounded bg-surface-800 px-1.5 py-0.5 text-xs">
+            F12
+          </kbd>{" "}
+          → <span className="font-medium text-foreground-900">Application</span>{" "}
+          →{" "}
+          <span className="font-medium text-foreground-900">
+            Cookies → leetcode.com
+          </span>
+          , then copy the{" "}
+          <span className="font-medium text-foreground-900">Value</span> of{" "}
+          <code>LEETCODE_SESSION</code> and <code>csrftoken</code> into the two
+          boxes below.
+        </li>
+        <li>
+          Or paste everything at once into the big box — a full{" "}
+          <code>Cookie:</code> header or “Copy as cURL” from the Network tab
+          also works, and we’ll split it for you.
+        </li>
+      </ol>
+
+      <div>
+        <label
+          htmlFor="leetcode-cookies-paste"
+          className="mb-2 block text-sm font-medium text-foreground-900"
+        >
+          Paste everything here (optional — auto-fills the boxes below)
+        </label>
+        <textarea
+          id="leetcode-cookies-paste"
+          value={pasteText}
+          onChange={(e) => applyPaste(e.target.value)}
+          rows={3}
+          placeholder="csrftoken=…; LEETCODE_SESSION=…"
+          className={`${inputClass} font-mono text-xs`}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <div className="mt-1.5 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={pasteFromClipboard}
+            className="text-xs font-medium text-accent underline-offset-2 hover:underline"
+          >
+            Paste from clipboard
+          </button>
+          {pasteHint ? (
+            <span className="text-xs text-foreground-600-subtle">
+              {pasteHint}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor="leetcode-session-token"
+            className="mb-2 block text-sm font-medium text-foreground-900"
+          >
+            LEETCODE_SESSION <span className="text-rose-300">*</span>
+          </label>
+          <input
+            id="leetcode-session-token"
+            type={fieldType}
+            value={session}
+            onChange={cleanField(setSession)}
+            placeholder="Paste the full value (starts with eyJ…)"
+            className={fieldClass}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="leetcode-csrf-token"
+            className="mb-2 block text-sm font-medium text-foreground-900"
+          >
+            csrftoken <span className="text-rose-300">*</span>
+          </label>
+          <input
+            id="leetcode-csrf-token"
+            type={fieldType}
+            value={csrf}
+            onChange={cleanField(setCsrf)}
+            placeholder="Paste the full csrftoken value"
+            className={fieldClass}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+      </div>
+
+      <div>
+        <label
+          htmlFor="leetcode-cf-token"
+          className="mb-2 block text-sm font-medium text-foreground-900"
+        >
+          cf_clearance{" "}
+          <span className="font-normal text-foreground-600-subtle">
+            (optional)
+          </span>
+        </label>
+        <input
+          id="leetcode-cf-token"
+          type={fieldType}
+          value={cfClearance}
+          onChange={cleanField(setCfClearance)}
+          placeholder="Only if you see cf_clearance in your cookies"
+          className={fieldClass}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </div>
+
+      <ul className="space-y-1 text-sm" aria-live="polite">
+        {checklist.map((item) => {
+          const filled = item.value.trim().length > 0;
+          const tooShort =
+            filled &&
+            ((item.label === "LEETCODE_SESSION" &&
+              item.value.trim().length < 50) ||
+              (item.label === "csrftoken" && item.value.trim().length < 16));
+          return (
+            <li
+              key={item.label}
+              className={
+                filled ? "text-emerald-300" : "text-foreground-600-subtle"
+              }
+            >
+              {filled ? "✓" : "○"} <code>{item.label}</code> — {item.hint}
+              {filled ? ` (${item.value.trim().length} chars)` : ""}
+              {tooShort ? (
+                <span className="text-amber-300">
+                  {" "}
+                  — looks too short; did you copy the whole value?
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      {formError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-rose-500/30 bg-rose-500/15 px-4 py-2 text-sm text-rose-300"
+        >
+          {formError}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-4">
+        <button type="submit" className={primaryBtn} disabled={busy || !ready}>
+          {busy ? "Connecting…" : submitLabel}
+        </button>
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground-600">
+          <input
+            type="checkbox"
+            checked={showValues}
+            onChange={(e) => setShowValues(e.target.checked)}
+            className="accent-accent"
+          />
+          Show pasted values
+        </label>
+        <span className="text-xs text-foreground-600-subtle">
+          Encrypted at rest, only sent to leetcode.com, never shown to the AI
+          agent. Your pasted tokens stay put if connecting fails.
+        </span>
+      </div>
+    </form>
+  );
+}
+
 export function DsaClient({
   dashboard,
   plans,
@@ -57,7 +335,7 @@ export function DsaClient({
 }) {
   const data = use(dashboard);
   const router = useRouter();
-  const [cookieText, setCookieText] = useState("");
+  const [showTokenForm, setShowTokenForm] = useState(false);
   const [username, setUsername] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +352,20 @@ export function DsaClient({
     }, 5000);
     return () => clearInterval(t);
   }, [syncing, router]);
+
+  // Token connect owns its inline error (shown inside the form), so reject
+  // on failure for the form to display it next to the pasted values.
+  const handleConnectCookies = async (fields: TokenFields) => {
+    setBusy("connect-cookies");
+    setError(null);
+    try {
+      await connectLeetCodeWithCookies(fields);
+      setShowTokenForm(false);
+      router.refresh();
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
@@ -248,8 +540,8 @@ export function DsaClient({
 
               {account.syncStatus === "expired" ? (
                 <p className="mt-3 text-sm text-rose-300">
-                  Your LeetCode cookies expired. Disconnect and reconnect with
-                  fresh cookies below.
+                  Your LeetCode tokens expired. Paste fresh ones below — no need
+                  to disconnect first.
                 </p>
               ) : null}
               {account.lastError && account.syncStatus === "error" ? (
@@ -257,6 +549,24 @@ export function DsaClient({
                   {account.lastError}
                 </p>
               ) : null}
+
+              {account.syncStatus === "expired" ||
+              account.syncStatus === "error" ||
+              showTokenForm ? (
+                <CookieConnectForm
+                  busy={busy === "connect-cookies"}
+                  submitLabel="Reconnect & sync LeetCode"
+                  onConnect={handleConnectCookies}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowTokenForm(true)}
+                  className="mt-3 text-xs font-medium text-accent underline-offset-2 hover:underline"
+                >
+                  Replace tokens…
+                </button>
+              )}
 
               <div className="mt-5 flex flex-wrap gap-2">
                 <button
@@ -299,73 +609,31 @@ export function DsaClient({
                 solved. Cookie link reads your full solved list. Username link
                 reads public stats and recent solves.
               </p>
-              <div className="mt-5 grid gap-5 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="leetcode-cookies"
-                    className="mb-2 block text-sm font-medium text-foreground-900"
-                  >
-                    Paste your leetcode.com cookies
-                  </label>
-                  <textarea
-                    id="leetcode-cookies"
-                    value={cookieText}
-                    onChange={(e) => setCookieText(e.target.value)}
-                    rows={3}
-                    placeholder="csrftoken=...; LEETCODE_SESSION=..."
-                    className={inputClass}
-                  />
-                  <button
-                    type="button"
-                    className={`${primaryBtn} mt-2 w-full`}
-                    disabled={busy !== null || !cookieText.trim()}
-                    onClick={() =>
-                      run("connect-cookies", async () => {
-                        await connectLeetCodeWithCookies(cookieText);
-                        setCookieText("");
-                      })
-                    }
-                  >
-                    {busy === "connect-cookies"
-                      ? "Connecting…"
-                      : "Connect with cookies"}
-                  </button>
-                  <details className="mt-3 text-sm text-foreground-600">
-                    <summary className="cursor-pointer font-medium text-foreground-900">
-                      How to copy your cookies
-                    </summary>
-                    <ol className="mt-2 list-decimal space-y-1 pl-5">
-                      <li>Log in at leetcode.com in your browser.</li>
-                      <li>Open devtools (F12), then the Network tab.</li>
-                      <li>
-                        Click any request to leetcode.com, open Headers, and
-                        copy the whole <code>Cookie:</code> header value.
-                        Pasting the full “Copy as cURL” command also works.
-                      </li>
-                      <li>
-                        Cookies are encrypted at rest, only sent to
-                        leetcode.com, and never shown to the AI agent.
-                      </li>
-                    </ol>
-                  </details>
-                </div>
-                <div>
-                  <label
-                    htmlFor="leetcode-username"
-                    className="mb-2 block text-sm font-medium text-foreground-900"
-                  >
-                    Or connect by username
-                  </label>
+              <CookieConnectForm
+                busy={busy === "connect-cookies"}
+                submitLabel="Connect & sync LeetCode"
+                onConnect={handleConnectCookies}
+              />
+              <div className="mt-6 border-t border-stroke pt-5">
+                <label
+                  htmlFor="leetcode-username"
+                  className="mb-2 block text-sm font-medium text-foreground-900"
+                >
+                  Or connect by username only (public stats, no tokens needed)
+                </label>
+                <div className="flex flex-wrap gap-2">
                   <input
                     id="leetcode-username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="your-leetcode-username"
-                    className={inputClass}
+                    className={`${inputClass} flex-1`}
+                    autoComplete="off"
+                    spellCheck={false}
                   />
                   <button
                     type="button"
-                    className={`${ghostBtn} mt-2 w-full py-2.5`}
+                    className={ghostBtn}
                     disabled={busy !== null || !username.trim()}
                     onClick={() =>
                       run("connect-username", async () => {
@@ -378,11 +646,12 @@ export function DsaClient({
                       ? "Connecting…"
                       : "Connect by username"}
                   </button>
-                  <p className="mt-3 text-xs leading-relaxed text-foreground-600-subtle">
-                    Username mode never sees your password or cookies. You can
-                    upgrade to a cookie link any time by disconnecting first.
-                  </p>
                 </div>
+                <p className="mt-2 text-xs leading-relaxed text-foreground-600-subtle">
+                  Username mode never sees your password or cookies, but only
+                  reads public stats and recent solves — the full solved list
+                  needs the token link above.
+                </p>
               </div>
             </div>
           )}
@@ -391,7 +660,7 @@ export function DsaClient({
         {/* Solved tile */}
         <section
           aria-label="Solved problems"
-          className={`${tileClass} p-5 sm:p-6 lg:col-span-4`}
+          className={`${tileClass} p-5 text-center sm:p-6 lg:col-span-4 lg:text-left`}
         >
           <p className="text-[11px] font-semibold tracking-[0.22em] text-foreground-600-subtle uppercase">
             Solved total

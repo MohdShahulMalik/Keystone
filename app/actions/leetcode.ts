@@ -4,8 +4,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
+  cleanCookieValue,
   getPublicProfile,
   getUserStatus,
+  type LeetCodeCookies,
   parseLeetCodeCookies,
 } from "@/lib/leetcode/client";
 import { encryptLeetCodeSecret } from "@/lib/leetcode/crypto";
@@ -29,6 +31,14 @@ const connectCookiesSchema = z.object({
   cookies: z.string().min(20, "Paste your leetcode.com cookies first"),
 });
 
+const connectTokenFieldsSchema = z.object({
+  session: z
+    .string()
+    .min(20, "LEETCODE_SESSION looks too short — paste its full value"),
+  csrf: z.string().min(8, "csrftoken looks too short — paste its full value"),
+  cfClearance: z.string().optional(),
+});
+
 const connectUsernameSchema = z.object({
   username: z
     .string()
@@ -43,16 +53,43 @@ export interface LeetCodeConnectResult {
   mode: "cookies" | "username";
 }
 
+export type LeetCodeTokenFields = {
+  session: string;
+  csrf: string;
+  cfClearance?: string;
+};
+
 export async function connectLeetCodeWithCookies(
-  rawCookies: string,
+  rawCookies: string | LeetCodeTokenFields,
 ): Promise<LeetCodeConnectResult> {
   const userId = await requireUserId();
-  const parsed = connectCookiesSchema.safeParse({ cookies: rawCookies });
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message ?? "Invalid cookies");
-  }
 
-  const cookies = parseLeetCodeCookies(parsed.data.cookies);
+  let cookies: LeetCodeCookies;
+  if (typeof rawCookies === "string") {
+    const parsed = connectCookiesSchema.safeParse({ cookies: rawCookies });
+    if (!parsed.success) {
+      throw new Error(parsed.error.issues[0]?.message ?? "Invalid cookies");
+    }
+    cookies = parseLeetCodeCookies(parsed.data.cookies);
+  } else {
+    const parsed = connectTokenFieldsSchema.safeParse({
+      session: cleanCookieValue(rawCookies.session ?? ""),
+      csrf: cleanCookieValue(rawCookies.csrf ?? ""),
+      cfClearance: rawCookies.cfClearance
+        ? cleanCookieValue(rawCookies.cfClearance)
+        : undefined,
+    });
+    if (!parsed.success) {
+      throw new Error(parsed.error.issues[0]?.message ?? "Invalid tokens");
+    }
+    cookies = {
+      session: parsed.data.session,
+      csrf: parsed.data.csrf,
+      ...(parsed.data.cfClearance
+        ? { cfClearance: parsed.data.cfClearance }
+        : {}),
+    };
+  }
   const status = await getUserStatus(cookies);
 
   await db.leetCodeAccount.upsert({
