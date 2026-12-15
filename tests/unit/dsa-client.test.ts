@@ -44,6 +44,49 @@ describe("parseLeetCodeCookies", () => {
     expect(parsed.csrf).toBe("headertok");
   });
 
+  test("reads a cookie-editor JSON export", () => {
+    const json = JSON.stringify([
+      { name: "csrftoken", value: "jsoncsrf", domain: "leetcode.com" },
+      { name: "LEETCODE_SESSION", value: "jsonsess", httpOnly: true },
+    ]);
+    const parsed = parseLeetCodeCookies(json);
+    expect(parsed.session).toBe("jsonsess");
+    expect(parsed.csrf).toBe("jsoncsrf");
+  });
+
+  test("reads a Netscape cookies.txt export", () => {
+    const txt = [
+      "# Netscape HTTP Cookie File",
+      "leetcode.com\tTRUE\t/\tTRUE\t1893456000\tLEETCODE_SESSION\ttxtsess",
+      "leetcode.com\tTRUE\t/\tFALSE\t1893456000\tcsrftoken\ttxtcsrf",
+    ].join("\n");
+    const parsed = parseLeetCodeCookies(txt);
+    expect(parsed.session).toBe("txtsess");
+    expect(parsed.csrf).toBe("txtcsrf");
+  });
+
+  test("reads bare token values with no names (JWT session + csrf)", () => {
+    const jwt =
+      "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoxLCJleHAiOjE4OTM0NTYwMDB9.signaturepart123";
+    const parsed = parseLeetCodeCookies(`${jwt} a1b2c3d4e5f6a1b2c3d4e5f6a1b2`);
+    expect(parsed.session).toBe(jwt);
+    expect(parsed.csrf).toBe("a1b2c3d4e5f6a1b2c3d4e5f6a1b2");
+  });
+
+  test("strips quotes and curl line-continuation backslashes", () => {
+    const parsed = parseLeetCodeCookies(
+      `curl https://leetcode.com/graphql \\\n -b "csrftoken=tok99; LEETCODE_SESSION=sess99\\"`,
+    );
+    expect(parsed.session).toBe("sess99");
+    expect(parsed.csrf).toBe("tok99");
+  });
+
+  test("names the missing cookie in the error", () => {
+    expect(() => parseLeetCodeCookies("LEETCODE_SESSION=onlysess")).toThrow(
+      /Missing csrftoken/,
+    );
+  });
+
   test("throws a coded error when cookies are missing", () => {
     try {
       parseLeetCodeCookies("nothing useful here");

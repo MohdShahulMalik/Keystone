@@ -45,31 +45,146 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Accept a pasted Cookie header, a full `curl ...` command copied from
- * devtools, or loose `name=value` text, and pull the cookies we need out.
- */
-export function parseLeetCodeCookies(input: string): LeetCodeCookies {
-  const text = input ?? "";
+/** Strip paste artefacts (quotes, curl line-continuations, `Cookie:` prefix). */
+export function cleanCookieValue(raw: string): string {
+  let value = raw.trim();
+  // Drop a leading "name=" / "name:" the user may have left attached.
+  value = value.replace(
+    /^(?:cookie\s*:\s*)?(?:LEETCODE_SESSION|csrftoken|cf_clearance)\s*[:=]\s*/i,
+    "",
+  );
+  value = value.replace(/^["'`]+|["'`\\]+$/g, "");
+  value = value.replace(/[\s;\\]+$/g, "");
+  if (/%[0-9A-Fa-f]{2}/.test(value)) {
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // Not valid percent-encoding; keep the pasted value as-is.
+    }
+  }
+  return value;
+}
 
-  const pick = (name: string): string | undefined => {
-    const match = new RegExp(`${name}=([^;\\s"']+)`, "i").exec(text);
-    return match?.[1];
+export interface InspectedLeetCodeCookies {
+  session?: string;
+  csrf?: string;
+  cfClearance?: string;
+}
+
+const WANTED_COOKIES: Array<{
+  key: "session" | "csrf" | "cfClearance";
+  name: string;
+}> = [
+  { key: "session", name: "LEETCODE_SESSION" },
+  { key: "csrf", name: "csrftoken" },
+  { key: "cfClearance", name: "cf_clearance" },
+];
+
+/**
+ * Best-effort extraction without throwing, so the connect form can show a
+ * live "found / missing" checklist as the user pastes. Accepts a Cookie
+ * header, a `curl` command, a cookie-editor JSON export, a Netscape
+ * cookies.txt, or bare token values (the session token is a JWT, which
+ * lets us tell the two apart when names are missing).
+ */
+export function inspectLeetCodeCookies(
+  input: string,
+): InspectedLeetCodeCookies {
+  const text = input ?? "";
+  const found: InspectedLeetCodeCookies = {};
+
+  const assign = (name: string, value: string) => {
+    const clean = cleanCookieValue(value);
+    if (!clean) return;
+    const wanted = WANTED_COOKIES.find(
+      (w) => w.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (wanted && !found[wanted.key]) found[wanted.key] = clean;
   };
 
-  const session = pick("LEETCODE_SESSION");
-  const csrfCookie = pick("csrftoken");
-  // curl copies often carry the token only as the x-csrftoken header.
-  const csrfHeader = /x-csrftoken["']?\s*[:=]\s*["']?([A-Za-z0-9_-]+)/i.exec(
-    text,
-  )?.[1];
-  const cfClearance = pick("cf_clearance");
+  // 1. Cookie-editor JSON exports: {"name": "...", "value": "..."} objects.
+  for (const match of text.matchAll(
+    /"name"\s*:\s*"([^"]+)"[^}]*?"value"\s*:\s*"([^"]*)"/gi,
+  )) {
+    assign(match[1] ?? "", match[2] ?? "");
+  }
+  for (const match of text.matchAll(
+    /"value"\s*:\s*"([^"]*)"[^}]*?"name"\s*:\s*"([^"]+)"/gi,
+  )) {
+    assign(match[2] ?? "", match[1] ?? "");
+  }
 
-  const csrf = csrfCookie ?? csrfHeader;
+  // 2. Netscape cookies.txt rows: domain, flag, path, secure, expiry, name, value.
+  for (const line of text.split(/\r?\n/)) {
+    const fields = line.split("\t");
+    if (fields.length >= 7) {
+      assign(fields[5] ?? "", fields.slice(6).join("\t"));
+    }
+  }
+
+  // 3. Ordinary `name=value` text (Cookie header, curl -b/--cookie, loose text).
+  for (const wanted of WANTED_COOKIES) {
+    if (found[wanted.key]) continue;
+    const match = new RegExp(
+      `${wanted.name}\\s*=\\s*["']?([^;\\s"']+)`,
+      "i",
+    ).exec(text);
+    if (match?.[1]) assign(wanted.name, match[1]);
+  }
+
+  // curl copies sometimes carry the csrf token only as the x-csrftoken header.
+  if (!found.csrf) {
+    const header = /x-csrftoken["']?\s*[:=]\s*["']?([A-Za-z0-9_-]+)/i.exec(
+      text,
+    )?.[1];
+    if (header) found.csrf = cleanCookieValue(header);
+  }
+
+  // 4. Bare values with no names: the session token is a JWT (`eyJ…`),
+  // csrftoken is the other long token.
+  if (!found.session || !found.csrf) {
+    const candidates = text
+      .split(/[\s,;]+/)
+      .map(cleanCookieValue)
+      .filter(
+        (token) => token.length >= 16 && /^[A-Za-z0-9._~+/=:-]+$/.test(token),
+      );
+    const jwt = candidates.find(
+      (token) => token.startsWith("eyJ") && token.includes("."),
+    );
+    if (!found.session && jwt) found.session = jwt;
+    if (!found.csrf) {
+      const other = candidates.find(
+        (token) => token !== jwt && token !== found.session,
+      );
+      if (other) found.csrf = other;
+    }
+    if (!found.session && candidates.length >= 2 && !jwt) {
+      // No names and no JWT: the session token is the longer of the two.
+      const sorted = [...candidates].sort((a, b) => b.length - a.length);
+      found.session = sorted[0];
+      found.csrf ??= sorted[1];
+    }
+  }
+
+  return found;
+}
+
+/**
+ * Accept a pasted Cookie header, a full `curl ...` command copied from
+ * devtools, a cookie JSON export, or the raw token values, and pull the
+ * cookies we need out.
+ */
+export function parseLeetCodeCookies(input: string): LeetCodeCookies {
+  const { session, csrf, cfClearance } = inspectLeetCodeCookies(input);
   if (!session || !csrf) {
+    const missing = [
+      !session ? "LEETCODE_SESSION" : null,
+      !csrf ? "csrftoken" : null,
+    ].filter(Boolean);
     throw new LeetCodeError(
       "MISSING_COOKIES",
-      "Could not find both LEETCODE_SESSION and csrftoken in what you pasted. Copy the full Cookie header from a leetcode.com request.",
+      `Missing ${missing.join(" and ")} — found ${session ? "LEETCODE_SESSION" : "no session token"}${csrf ? " and csrftoken" : ""}. Paste the values from leetcode.com → DevTools (F12) → Application → Cookies, or paste the whole Cookie header / "Copy as cURL" from the Network tab.`,
     );
   }
   return {
@@ -198,7 +313,7 @@ export async function graphql<T>(
         ) {
           throw new LeetCodeError(
             "BLOCKED",
-            "LeetCode served a bot check instead of data. Wait a minute and sync again, or reconnect from a normal browser session.",
+            "LeetCode served a bot check instead of data. Paste the whole Cookie header (so cf_clearance comes along too) or wait a minute and press Connect again with the same tokens.",
             403,
           );
         }
@@ -260,7 +375,7 @@ export async function getUserStatus(
   if (!status?.isSignedIn || !status.username) {
     throw new LeetCodeError(
       "AUTH_EXPIRED",
-      "These cookies are not signed in to LeetCode (or have expired). Log in at leetcode.com and copy fresh cookies.",
+      "LeetCode says these tokens are not signed in. Re-copy both values while logged in at leetcode.com (same browser/profile), paste each value in full with no line breaks, then Connect again.",
       401,
     );
   }
