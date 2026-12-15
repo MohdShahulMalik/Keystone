@@ -12,7 +12,10 @@ export default async function ProtectedLayout({
   return (
     <>
       <TopNav />
-      {children}
+      {/* Clearance for the fixed bottom tab bar below lg. */}
+      <div className="pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+        {children}
+      </div>
     </>
   );
 }
