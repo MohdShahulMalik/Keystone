@@ -145,40 +145,26 @@ function CookieConnectForm({
 
   return (
     <form onSubmit={submit} className="mt-4 space-y-4" noValidate>
-      <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-foreground-600">
-        <li>
-          Log in at{" "}
-          <span className="font-medium text-foreground-900">leetcode.com</span>{" "}
-          in this browser.
-        </li>
-        <li>
-          Press{" "}
-          <kbd className="rounded bg-surface-800 px-1.5 py-0.5 text-xs">
-            F12
-          </kbd>{" "}
-          → <span className="font-medium text-foreground-900">Application</span>{" "}
-          →{" "}
-          <span className="font-medium text-foreground-900">
-            Cookies → leetcode.com
-          </span>
-          , then copy the{" "}
-          <span className="font-medium text-foreground-900">Value</span> of{" "}
-          <code>LEETCODE_SESSION</code> and <code>csrftoken</code> into the two
-          boxes below.
-        </li>
-        <li>
-          Or paste everything at once into the big box — a full{" "}
-          <code>Cookie:</code> header or “Copy as cURL” from the Network tab
-          also works, and we’ll split it for you.
-        </li>
-      </ol>
+      <details className="text-sm text-foreground-600">
+        <summary className="cursor-pointer font-medium text-accent">
+          Where do I find my cookies?
+        </summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 leading-relaxed">
+          <li>Sign in at leetcode.com and press <kbd>F12</kbd>.</li>
+          <li>Open Application → Cookies → leetcode.com.</li>
+          <li>
+            Copy the values of <code>LEETCODE_SESSION</code> and{" "}
+            <code>csrftoken</code> into the matching fields below.
+          </li>
+        </ol>
+      </details>
 
       <div>
         <label
           htmlFor="leetcode-cookies-paste"
           className="mb-2 block text-sm font-medium text-foreground-900"
         >
-          Paste everything here (optional — auto-fills the boxes below)
+          Cookie header or cURL (optional, fills the fields below)
         </label>
         <textarea
           id="leetcode-cookies-paste"
@@ -335,7 +321,7 @@ export function DsaClient({
 }) {
   const data = use(dashboard);
   const router = useRouter();
-  const [showTokenForm, setShowTokenForm] = useState(false);
+  const tokenDialog = useRef<HTMLDialogElement>(null);
   const [username, setUsername] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -360,7 +346,7 @@ export function DsaClient({
     setError(null);
     try {
       await connectLeetCodeWithCookies(fields);
-      setShowTokenForm(false);
+      tokenDialog.current?.close();
       router.refresh();
     } finally {
       setBusy(null);
@@ -448,6 +434,34 @@ export function DsaClient({
           {error}
         </p>
       ) : null}
+
+      <dialog
+        ref={tokenDialog}
+        aria-labelledby="sync-title"
+        className="scrollbar-minimal fixed inset-0 m-auto max-h-[90dvh] w-[min(36rem,92vw)] overflow-y-auto overscroll-contain rounded-2xl border border-stroke bg-surface-700 p-5 text-foreground-900 shadow-xl backdrop:bg-black/70 backdrop:backdrop-blur-sm sm:p-6"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="sync-title" className="text-xl font-bold tracking-tight">
+            Sync full LeetCode history
+          </h2>
+          <button
+            type="button"
+            aria-label="Close"
+            className="size-9 shrink-0 rounded-lg text-2xl text-foreground-600 hover:bg-surface-800"
+            onClick={() => tokenDialog.current?.close()}
+          >
+            ×
+          </button>
+        </div>
+        <p className="mt-1 text-sm text-foreground-600">
+          Use your LeetCode cookies to import every problem you’ve solved.
+        </p>
+        <CookieConnectForm
+          busy={busy === "connect-cookies"}
+          submitLabel={account ? "Reconnect & sync" : "Connect & sync"}
+          onConnect={handleConnectCookies}
+        />
+      </dialog>
 
       {/* Top bento row: account, solved, streak */}
       <div className="grid gap-4 lg:grid-cols-12">
@@ -540,8 +554,7 @@ export function DsaClient({
 
               {account.syncStatus === "expired" ? (
                 <p className="mt-3 text-sm text-rose-300">
-                  Your LeetCode tokens expired. Paste fresh ones below — no need
-                  to disconnect first.
+                  Your LeetCode tokens expired. Replace them to resume syncing.
                 </p>
               ) : null}
               {account.lastError && account.syncStatus === "error" ? (
@@ -550,23 +563,15 @@ export function DsaClient({
                 </p>
               ) : null}
 
-              {account.syncStatus === "expired" ||
-              account.syncStatus === "error" ||
-              showTokenForm ? (
-                <CookieConnectForm
-                  busy={busy === "connect-cookies"}
-                  submitLabel="Reconnect & sync LeetCode"
-                  onConnect={handleConnectCookies}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowTokenForm(true)}
-                  className="mt-3 text-xs font-medium text-accent underline-offset-2 hover:underline"
-                >
-                  Replace tokens…
-                </button>
-              )}
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                disabled={busy !== null}
+                onClick={() => tokenDialog.current?.showModal()}
+                className="mt-3 text-xs font-medium text-accent underline-offset-2 hover:underline"
+              >
+                {account.hasCookies ? "Replace tokens…" : "Sync full history →"}
+              </button>
 
               <div className="mt-5 flex flex-wrap gap-2">
                 <button
@@ -600,59 +605,70 @@ export function DsaClient({
               </div>
             </div>
           ) : (
-            <div className="relative">
-              <p className="text-3xl font-extrabold tracking-tight text-foreground-900">
-                Not linked<span className="text-accent">.</span>
-              </p>
-              <p className="mt-2 max-w-md text-sm leading-relaxed text-foreground-600">
-                Link LeetCode and the agent plans around what you have already
-                solved. Cookie link reads your full solved list. Username link
-                reads public stats and recent solves.
-              </p>
-              <CookieConnectForm
-                busy={busy === "connect-cookies"}
-                submitLabel="Connect & sync LeetCode"
-                onConnect={handleConnectCookies}
-              />
-              <div className="mt-6 border-t border-stroke pt-5">
-                <label
-                  htmlFor="leetcode-username"
-                  className="mb-2 block text-sm font-medium text-foreground-900"
-                >
-                  Or connect by username only (public stats, no tokens needed)
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    id="leetcode-username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="your-leetcode-username"
-                    className={`${inputClass} flex-1`}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <button
-                    type="button"
-                    className={ghostBtn}
-                    disabled={busy !== null || !username.trim()}
-                    onClick={() =>
-                      run("connect-username", async () => {
-                        await connectLeetCodeWithUsername(username);
-                        setUsername("");
-                      })
-                    }
+            <div className="flex h-full flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="grid size-10 place-items-center rounded-xl border border-amber-400/20 bg-amber-400/10">
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="size-6 text-foreground-900"
+                    fill="none"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
                   >
-                    {busy === "connect-username"
-                      ? "Connecting…"
-                      : "Connect by username"}
-                  </button>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-foreground-600-subtle">
-                  Username mode never sees your password or cookies, but only
-                  reads public stats and recent solves — the full solved list
-                  needs the token link above.
-                </p>
+                    <path d="M15 2 5 12q-2 2 0 4l5 5q2 2 5 0l3-3" stroke="#fbbf24" />
+                    <path d="M9 8q3-3 6-1l3 3M12 14h9" stroke="currentColor" />
+                  </svg>
+                </span>
+                <h2 className="text-xl font-bold tracking-tight text-foreground-900">
+                  LeetCode
+                </h2>
+                <span className="ml-auto rounded-full border border-stroke bg-surface-800 px-2.5 py-1 text-xs font-medium text-foreground-600">
+                  Not linked
+                </span>
               </div>
+              <p className="text-sm leading-relaxed text-foreground-600">
+                Enter your username to import public stats and recent solves
+                for your practice plan.
+              </p>
+              <form
+                className="flex gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (busy || !username.trim()) return;
+                  run("connect-username", async () => {
+                    await connectLeetCodeWithUsername(username.trim());
+                    setUsername("");
+                  });
+                }}
+              >
+                <input
+                  aria-label="LeetCode username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Username"
+                  className={`${inputClass} min-w-0 flex-1`}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-accent px-4 text-sm font-bold text-surface-800 transition hover:brightness-110 disabled:opacity-60"
+                  disabled={busy !== null || !username.trim()}
+                >
+                  {busy === "connect-username" ? "Connecting…" : "Connect"}
+                </button>
+              </form>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                disabled={busy !== null}
+                onClick={() => tokenDialog.current?.showModal()}
+                className="mt-auto flex items-center justify-between border-t border-stroke pt-3 text-sm font-medium text-accent hover:underline"
+              >
+                Sync full history with cookies <span aria-hidden="true">→</span>
+              </button>
             </div>
           )}
         </section>
@@ -802,7 +818,7 @@ export function DsaClient({
               // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow cards.
               tabIndex={0}
               aria-label="Due reviews list"
-              className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+              className="scrollbar-minimal mt-3 -mr-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-3"
               style={dueListMaxH ? { maxHeight: dueListMaxH } : undefined}
             >
               {data.dueReviews.map((r) => (
@@ -970,7 +986,7 @@ function PlanTiles({
             Recent plans
           </h2>
           <section
-            className="mt-4 max-h-[21rem] min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 lg:max-h-none [scrollbar-width:thin]"
+            className="scrollbar-minimal mt-4 -mr-3 max-h-[21rem] min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-3 lg:max-h-none"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow plans.
             tabIndex={0}
             aria-label="Recent plans list"
@@ -1020,7 +1036,7 @@ function PlanTiles({
             </Link>
           </div>
           <section
-            className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+            className="scrollbar-minimal mt-4 -mr-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-3"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of overflow recommendations.
             tabIndex={0}
             aria-label="Waiting plans list"
