@@ -150,7 +150,9 @@ function CookieConnectForm({
           Where do I find my cookies?
         </summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5 leading-relaxed">
-          <li>Sign in at leetcode.com and press <kbd>F12</kbd>.</li>
+          <li>
+            Sign in at leetcode.com and press <kbd>F12</kbd>.
+          </li>
           <li>Open Application → Cookies → leetcode.com.</li>
           <li>
             Copy the values of <code>LEETCODE_SESSION</code> and{" "}
@@ -616,7 +618,10 @@ export function DsaClient({
                     strokeWidth="2.6"
                     strokeLinecap="round"
                   >
-                    <path d="M15 2 5 12q-2 2 0 4l5 5q2 2 5 0l3-3" stroke="#fbbf24" />
+                    <path
+                      d="M15 2 5 12q-2 2 0 4l5 5q2 2 5 0l3-3"
+                      stroke="#fbbf24"
+                    />
                     <path d="M9 8q3-3 6-1l3 3M12 14h9" stroke="currentColor" />
                   </svg>
                 </span>
@@ -628,8 +633,8 @@ export function DsaClient({
                 </span>
               </div>
               <p className="text-sm leading-relaxed text-foreground-600">
-                Enter your username to import public stats and recent solves
-                for your practice plan.
+                Enter your username to import public stats and recent solves for
+                your practice plan.
               </p>
               <form
                 className="flex gap-2"
