@@ -1,5 +1,6 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { headers } from "next/headers";
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 
 /**
@@ -14,7 +15,10 @@ export const getSessionUserId = cache(async (): Promise<string | null> => {
     const { auth } = await import("@/lib/auth");
     const session = await auth.api.getSession({ headers: requestHeaders });
     return session?.user?.id ?? null;
-  } catch {
+  } catch (error) {
+    // Let Next.js switch to request-time rendering instead of treating its
+    // prerender bailout as an unauthenticated session.
+    unstable_rethrow(error);
     return null;
   }
 });
